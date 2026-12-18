@@ -24,6 +24,19 @@ Open http://127.0.0.1:3000 for the dashboard preview. It uses a test identity an
 
 Local tests use synthetic messages. Live WhatsApp and Instagram access requires merchant authorization and configuration with Meta. See the [pilot setup guide](dashboard/README.md) before enabling any imports.
 
+## Additional checks
+
+The standalone channel connector and its original webhook tests are in `legacy/connector/`. The `checks/` directory covers dashboard rendering, stock changes, message formats and delivery between the two workers using an in-memory receiver.
+
+```sh
+node --test checks/*.mjs legacy/connector/test-handler.mjs
+node legacy/connector/connector.mjs --test
+```
+
+The optional local browser suite runs with `sh legacy/browser/run.sh` on Linux with Python Playwright, Chromium at `/usr/bin/chromium`, zip and unzip. It uses ports 3111 and 3115, packages the downloadable local app and checks backup restoration and persistence in temporary directories. Use `sh legacy/local/package.sh` to rebuild just the ZIP.
+
+The hosted diagnostics in `tools/` contact the configured services. They require operator access. Feed secrets through secure standard input and keep them out of logs and shell history. The local checks above require no live credentials.
+
 ## Imported Sites snapshots
 
 | Component | Sites version | Source commit |

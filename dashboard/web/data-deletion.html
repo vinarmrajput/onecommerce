@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delete OneCommerce Data</title>
+<style>body{font:16px system-ui,-apple-system,sans-serif;line-height:1.6;color:#182238;max-width:760px;margin:40px auto;padding:0 20px}h1{line-height:1.2}.box{border:1px solid #d9deea;border-radius:12px;padding:20px;background:#f8f9fc}button{background:#4d56d9;color:white;border:0;border-radius:8px;padding:12px 16px;font:inherit;cursor:pointer}</style>
+<h1>Delete OneCommerce Data</h1>
+<p>OneCommerce associates a workspace with the browser session used to create it. Open this page in the same browser where you used OneCommerce.</p>
+<div class="box">
+  <h2>Delete this browser session</h2>
+  <p>This removes the workspace records and connected Instagram credentials, queued messages and provider data associated with this browser session.</p>
+<form method="post" action="/api/data-deletion">
+<label><input type="checkbox" name="confirm" required> I understand that this permanently deletes the data connected to this browser session.</label>
+<button type="submit">Delete all data for this browser session</button>
+  </form>
+</div>
+<p>If you cannot access the original browser session, email <a href="mailto:mandeepmourya007@gmail.com">mandeepmourya007@gmail.com</a> with the connected account details so the operator can process the request.</p>

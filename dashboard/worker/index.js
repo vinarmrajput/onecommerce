@@ -18,6 +18,28 @@ async function commit(db,rec,s){
  rec.revision++
 }
 const providers=['WhatsApp','Instagram','Shopify','WooCommerce']
+const publicPage=(name)=>new Response(assets['/'+name],{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'"}})
+const reviewMode=env=>env.REVIEW_MODE===true||env.REVIEW_MODE==='true'
+const indexPage=env=>new Response(assets['/index.html'].replace('data-review-mode="full"',`data-review-mode="${reviewMode(env)?'instagram':'full'}"`),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'; base-uri 'none'; form-action 'self'"}})
+
+async function deleteBrowserData(req,env){
+ fail(req.method==='POST'&&req.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded'),'Invalid deletion request.',405)
+ const form=new URLSearchParams(await req.text())
+ fail(form.get('confirm')==='on','Please confirm that you want to delete this browser session data.',400)
+ fail(req.headers.get('cookie')?.split(';').some(x=>x.trim().startsWith('onecommerce_session=')),'Open this page in the same browser used for OneCommerce.',400)
+ const owner=req.headers.get('oai-authenticated-user-id')
+ fail(owner,'No OneCommerce browser session was found.',400)
+ const {results}=await env.DB.prepare('SELECT * FROM stores WHERE owner=?').bind(owner).all()
+ if(env.CALLBACK_KEY&&env.RECEIVER_ORIGIN){
+  for(const rec of results){
+   await instagramRelay(env,rec,'delete')
+   await waRelay(env,rec,'delete')
+  }
+ }
+ await env.DB.prepare('DELETE FROM stores WHERE owner=?').bind(owner).run()
+ return new Response('<!doctype html><meta charset="utf-8"><title>Data deleted</title><main style="font:16px system-ui;max-width:640px;margin:12vh auto;padding:24px"><h1>Your OneCommerce data was deleted</h1><p>The records and connected provider data associated with this browser session have been removed.</p><p>You can close this page.</p></main>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Clear-Site-Data':'"cookies"'}})
+}
+
 function links(env){
  const rows=JSON.parse(env.CHANNELS_JSON||'[]')
  return rows.filter(x=>providers.includes(x.channel)&&x.account&&x.store&&x.secret&&rows.filter(y=>y.account===x.account&&y.channel===x.channel).length===1)
@@ -34,8 +56,14 @@ async function serveStore(req,env,id){
  }
  let rec=await dbGet(db,owner,id)
  if(!rec&&id===1&&req.method==='GET'){
-  await insertStore(db,owner,prime(seed()))
-  rec=await dbGet(db,owner,id)
+  if(reviewMode(env)){
+   rec=await db.prepare('SELECT * FROM stores WHERE owner=? AND id>1 ORDER BY id DESC LIMIT 1').bind(owner).first()
+   if(rec)id=rec.id
+   else{id=await insertStore(db,owner,prime(blank('Instagram Review Store','Merchant')));rec=await dbGet(db,owner,id)}
+  }else{
+   await insertStore(db,owner,prime(seed()))
+   rec=await dbGet(db,owner,id)
+  }
  }
  fail(rec,'Store not found.',404)
  let s=JSON.parse(rec.body)
@@ -114,6 +142,10 @@ async function hook(req,env,route){
 export default {async fetch(req,env){
  try{
   const path=new URL(req.url).pathname
+  if((path==='/'||path==='/index.html')&&req.method==='GET')return indexPage(env)
+  if(path==='/privacy-policy'&&req.method==='GET')return publicPage('privacy-policy.html')
+  if(path==='/data-deletion'&&req.method==='GET')return publicPage('data-deletion.html')
+  if(path==='/api/data-deletion')return await deleteBrowserData(req,env)
   if(path==='/api/health/channel')return await channelHealth(req,env)
   const wa=path.match(/^\/api\/whatsapp\/(\d+)$/)
   if(wa)return await waLink(req,env,+wa[1])

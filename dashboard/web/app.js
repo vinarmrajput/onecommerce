@@ -2,12 +2,13 @@ import {storeRequest,temporary} from './storage.js'
 import {readTicket,actionable} from './inbox.js'
 let account='',pilot='',setups=[],aiAvailable=false
 let ticket=0,inboxTab='All'
+const reviewMode=typeof document!=='undefined'&&document.body?.dataset?.reviewMode==='instagram'
 import {dateKey,channels,methods,phases,categories,due,paid,payState,active,ref,nameOf,amounts} from './model.js'
 import {$,esc,money,signed,sum,when,icon,button,ib,person,initials,pill,via,options,empty,table,tr,paise,csvData,download} from './helpers.js'
 import {stats,overview,reports} from './dashboard.js'
 import {parseMessage,importCSV} from './capture.js'
-let s,id,revision,stores,hasDownload,page='Overview',days=7,mode='Daily',query='',tab='All',scope='',limit=40,busy=false,toastTimer
-const nav=[['Overview','LayoutDashboard'],['Orders','ShoppingBag'],['Inventory','Package'],['Customers','Users'],['Payments','Wallet'],['Expenses','ReceiptText'],['Reports','ChartNoAxesColumn']]
+let s,id,revision,stores,hasDownload,page=reviewMode?'Channels':'Overview',days=7,mode='Daily',query='',tab='All',scope='',limit=40,busy=false,toastTimer
+const nav=reviewMode?[['Inbox','MessagesSquare'],['Channels','Cable']]:[['Overview','LayoutDashboard'],['Orders','ShoppingBag'],['Inventory','Package'],['Customers','Users'],['Payments','Wallet'],['Expenses','ReceiptText'],['Reports','ChartNoAxesColumn']]
 const modal=$('#modal')
 let grouped={}
 const ordersFor=c=>grouped[c.id]||[]
@@ -89,14 +90,15 @@ function render(){
  const tasks=s.orders.filter(o=>o.status==='Processing').length,drafts=s.inbox.filter(r=>actionable(s,r)).length
  const range=`<label class="btn datebtn">${icon('CalendarDays',16)}${days===1?'Today':'Last '+days+' days'}${icon('ChevronDown',14)}<select id="range" aria-label="Date range">${[1,7,14,30,60].map(n=>`<option value="${n}" ${days===n?'selected':''}>${n===1?'Today':'Last '+n+' days'}</option>`).join('')}</select></label>`
  const create=button('newOrder','New order','Plus','primary')
+ const reviewNav=reviewMode?nav.map(([p,i])=>navitem(p,i,p==='Inbox'?drafts:'')).join(''):`<h4>Workspace</h4>${navitem(...nav[0])}${navitem('Inbox','MessagesSquare',drafts)}${nav.slice(1,4).map(([p,i])=>navitem(p,i,p==='Orders'?tasks:'')).join('')}${navitem('Channels','Cable')}<h4>Finance & insights</h4>${nav.slice(4).map(([p,i])=>navitem(p,i)).join('')}`
+ const reviewAside=reviewMode?`<div class="review-label">Instagram workspace</div><nav><h4>Messaging</h4>${reviewNav}</nav><div class="sidebottom"><a class="navitem" href="/privacy-policy" target="_blank" rel="noreferrer">${icon('ShieldCheck',19)}Privacy policy</a><a class="navitem" href="/data-deletion" target="_blank" rel="noreferrer">${icon('Trash2',19)}Delete my data</a></div>`:`<button class="shop" data-act="switch">${tile('Store')}<span>${esc(s.name)}<small>${s.demo?'Demo store':'My store'}</small></span>${icon('ChevronsUpDown',15)}</button><nav>${reviewNav}</nav><div class="sidebottom"><button class="capture" data-act="go:Channels"><div class="networks">${brandIcon('Instagram')}${brandIcon('WhatsApp')}</div><b>Sales channels</b><small>${s.demo?'Explore sample messages':'Manage connections'}</small></button>${navitem('Settings','Settings2')}<button class="navitem" data-act="help">${icon('CircleHelp',19)}Help center</button></div>`
+ const reviewHeader=reviewMode?`<div class="right"><span class="review-status">Instagram messaging</span></div>`:`<button class="search" data-act="search">${icon('Search',18)}<span>Search orders, products, customers...</span><kbd>⌘ K</kbd></button><div class="right">${ib('go:Inbox','MessagesSquare','Inbox','mobile')}${ib('notifications','Bell','Notifications',tasks||low().length?'notify':'')}<span class="sep"></span><button data-act="account" class="account"><span class="avatar">${initials(s.owner)}</span><span class="owner">${esc(s.owner)}<small>Owner</small></span>${icon('ChevronDown',15)}</button></div>`
+ const reviewMain=reviewMode?(page==='Inbox'?inboxPage():connections()):page==='Inbox'?inboxPage():page==='Channels'?connections():page==='Overview'?head('Overview',range+create)+workStrip(drafts,tasks)+overview(s,stats(s,days),mode,orderTable(s.orders.slice(0,6),true)):page==='Reports'?head('Reports',range+button('report','Export CSV','Download'))+reports(s,stats(s,days)):page==='Settings'?settings():listPage()
  $('#app').innerHTML=`
  <div class="scrim" data-act="menu"></div>
- <aside><a href="#" class="brand" data-act="go:Overview"><img width="33" height="33" src="logo.svg" alt="">OneCommerce</a>
- <button class="shop" data-act="switch">${tile('Store')}<span>${esc(s.name)}<small>${s.demo?'Demo store':'My store'}</small></span>${icon('ChevronsUpDown',15)}</button>
- <nav><h4>Workspace</h4>${navitem(...nav[0])}${navitem('Inbox','MessagesSquare',drafts)}${nav.slice(1,4).map(([p,i])=>navitem(p,i,p==='Orders'?tasks:'')).join('')}${navitem('Channels','Cable')}<h4>Finance & insights</h4>${nav.slice(4).map(([p,i])=>navitem(p,i)).join('')}</nav>
- <div class="sidebottom"><button class="capture" data-act="go:Channels"><div class="networks">${brandIcon('Instagram')}${brandIcon('WhatsApp')}</div><b>Sales channels</b><small>${s.demo?'Explore sample messages':'Manage connections'}</small></button>${navitem('Settings','Settings2')}<button class="navitem" data-act="help">${icon('CircleHelp',19)}Help center</button></div></aside>
- <div class="main"><header>${ib('menu','Menu','Menu','mobile')}<button class="search" data-act="search">${icon('Search',18)}<span>Search orders, products, customers...</span><kbd>⌘ K</kbd></button><div class="right">${ib('go:Inbox','MessagesSquare','Inbox','mobile')}${ib('notifications','Bell','Notifications',tasks||low().length?'notify':'')}<span class="sep"></span><button data-act="account" class="account"><span class="avatar">${initials(s.owner)}</span><span class="owner">${esc(s.owner)}<small>Owner</small></span>${icon('ChevronDown',15)}</button></div></header>
- <main>${temporary?'<p class="hint">Browser storage is unavailable. Changes last until you reload this page.</p>':''}${page==='Inbox'?inboxPage():page==='Channels'?connections():page==='Overview'?head('Overview',range+create)+workStrip(drafts,tasks)+overview(s,stats(s,days),mode,orderTable(s.orders.slice(0,6),true)):page==='Reports'?head('Reports',range+button('report','Export CSV','Download'))+reports(s,stats(s,days)):page==='Settings'?settings():listPage()}</main>
+ <aside><a href="#" class="brand" data-act="go:${reviewMode?'Channels':'Overview'}"><img width="33" height="33" src="logo.svg" alt="">OneCommerce</a>${reviewAside}</aside>
+ <div class="main"><header>${ib('menu','Menu','Menu','mobile')}${reviewHeader}</header>
+ <main>${temporary?'<p class="hint">Browser storage is unavailable. Changes last until you reload this page.</p>':''}${reviewMain}</main>
  </div>`
  if($('#list'))draw()
 }
@@ -444,7 +446,7 @@ document.addEventListener('change',e=>{
  if(e.target.id==='tabs'){tab=e.target.value;limit=40;render()}
 })
 function route(){
- return [...nav.map(x=>x[0]),'Channels','Inbox','Settings'].find(n=>location.hash==='#'+n.toLowerCase())||'Overview'
+ return [...nav.map(x=>x[0]),'Channels','Inbox','Settings'].find(n=>location.hash==='#'+n.toLowerCase())||(reviewMode?'Channels':'Overview')
 }
 window.addEventListener('hashchange',()=>go(route()))
 let stored
@@ -482,10 +484,11 @@ function channelBadge(c){
  return '<span class="partner '+c+'">'+(c==='Shopify'?icon('ShoppingBag',25):'Woo')+'</span>'
 }
 function connections(){
- const intro=s.demo?'Try sample orders here. Your business records stay separate.':'Only confirmed drafts change your orders and stock.'
- return head('Sales channels',(s.demo?button('addStore','Create store','Store'):button('syncNow','Refresh','RefreshCw'))+button('go:Inbox','Open inbox','MessagesSquare','primary'),intro)+
- (!s.demo&&!s.products.length?'<section class="card onboard"><div><h2>Start with your catalog</h2><p>Add a product or import a CSV so OneCommerce can match each order to the right SKU.</p></div><div class="actions">'+button('editProduct','Add product','Plus','primary')+button('import','Import CSV','Upload')+'</div></section>':'')+
- '<div class="connectgrid">'+Object.entries(networks).map(([c,[name,copy]])=>{
+ const intro=reviewMode?'Connect an Instagram Professional account to receive customer messages in the Inbox.':s.demo?'Try sample orders here. Your business records stay separate.':'Only confirmed drafts change your orders and stock.'
+ const entries=reviewMode?Object.entries(networks).filter(([c])=>c==='Instagram'):Object.entries(networks)
+ return head(reviewMode?'Instagram setup':'Sales channels',(s.demo?button('addStore','Create store','Store'):button('syncNow','Refresh','RefreshCw'))+button('go:Inbox','Open inbox','MessagesSquare','primary'),intro)+
+ (!reviewMode&&!s.demo&&!s.products.length?'<section class="card onboard"><div><h2>Start with your catalog</h2><p>Add a product or import a CSV so OneCommerce can match each order to the right SKU.</p></div><div class="actions">'+button('editProduct','Add product','Plus','primary')+button('import','Import CSV','Upload')+'</div></section>':'')+
+ '<div class="connectgrid">'+entries.map(([c,[name,copy]])=>{
  if(c==='WhatsApp'&&!setups.includes(c)){
   const w=s.whatsapp
   const label=w?(w.received?'Receiving':w.verified?'Awaiting message':'Finish setup'):'Not connected'
@@ -507,8 +510,8 @@ function connections(){
  <h2>${name}</h2><p>${copy}</p>
  ${recent?'<small class="fresh">'+(s.demo?'Last sample':'Last received')+' · '+when(recent,true)+' · '+new Date(recent).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'})+' IST</small>':''}
  <div class="actions">${s.demo?button('scenario:'+c,site?'Test an order':'Test a message','Play','primary'):setups.includes(c)?button('pilot:'+c,active?'Pause imports':'Enable imports',active?'Pause':'Play','primary'):button('setup:'+c,'Set up channel','Cable','primary')}${s.demo||setups.includes(c)?button('setup:'+c,'Setup details','Info'):button('demoInbox','Try in demo','Play')}${site?'':button('trial:'+c,'Check connection','Activity','link')}</div></section>`
- }).join('')+'</div>'+
- `<section class="card onboard"><div><h2>Message analysis</h2><p>${aiAvailable&&s.ai?'AI extraction is enabled. Check every draft before confirming.':'Catalog matching is active. '+(aiAvailable?'AI extraction is optional.':'AI extraction has not been configured.')}</p></div>${aiAvailable?button('ai',s.ai?'Turn off AI':'Enable AI','Sparkles'):''}</section>`
+ }).join('')+'</div>'+(reviewMode?'':
+ `<section class="card onboard"><div><h2>Message analysis</h2><p>${aiAvailable&&s.ai?'AI extraction is enabled. Check every draft before confirming.':'Catalog matching is active. '+(aiAvailable?'AI extraction is optional.':'AI extraction has not been configured.')}</p></div>${aiAvailable?button('ai',s.ai?'Turn off AI':'Enable AI','Sparkles'):''}</section>`)
 }
 function setupChannel(c){
  const [name,,need]=networks[c]

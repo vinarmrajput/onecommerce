@@ -27,6 +27,8 @@ aside{position:fixed;inset:0 auto 0 0;width:var(--side);background:white;border-
 .navitem{width:100%;gap:12px;padding:0 13px;height:43px;border-radius:8px;margin-bottom:4px;letter-spacing:-.18px;color:#535f73;font-weight:490;font-size:13.8px}
 .navitem:hover,.shop:hover,.iconbtn:hover,.search:hover,.actionrow:hover,.rank:hover{background:#f5f6fa}
 .navitem.active{background:var(--soft);color:var(--accent);font-weight:620}
+.review-label{padding:6px 13px 17px;color:var(--gray);font-size:12px;font-weight:650;letter-spacing:.2px}
+.review-status{color:var(--gray);font-size:13px}
 .navitem span{color:var(--accent);background:#eeefff;border-radius:6px;font-size:11px;padding:3px 6px;font-weight:620;margin-left:auto}
 .navitem.active span{background:white}
 .sidebottom{margin-top:auto;padding-top:28px}

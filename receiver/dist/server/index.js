@@ -89,6 +89,12 @@ async function instagramManage(request,env){
  const {command,tenant,account,ack,recipient,text}=await request.json()
  if(typeof tenant!=='string'||!/^ig-[a-f0-9]{64}$/.test(tenant))return reply(400)
  const q=(sql,...args)=>env.DB.prepare(sql).bind(...args)
+ if(command==='delete'){
+  await q('DELETE FROM instagram_incoming WHERE tenant=?',tenant).run()
+  await q('DELETE FROM instagram_oauth_attempts WHERE tenant=?',tenant).run()
+  await q('DELETE FROM instagram_grants WHERE tenant=?',tenant).run()
+  return asJSON({deleted:true})
+ }
  if(command==='send')return instagramSend(env,tenant,account,recipient,text)
  if(command==='start'){
   const state=uuid(),config=instagramConfig(env)
@@ -271,6 +277,12 @@ async function waManage(request,env){
  const q=(sql,...args)=>env.DB.prepare(sql).bind(...args)
  const current=()=>q('SELECT id,verified,received FROM wa_routes WHERE tenant=?',tenant).first()
  let row=await current()
+ if(command==='delete'){
+  await q('DELETE FROM wa_incoming WHERE route IN (SELECT id FROM wa_routes WHERE tenant=?)',tenant).run()
+  await q('DELETE FROM wa_routes WHERE tenant=?',tenant).run()
+  await q('DELETE FROM trials WHERE tenant=?',tenant).run()
+  return asJSON({deleted:true})
+ }
  if(command==='pair'){
   if(!/^\d{5,30}$/.test(destination)||!/^\d{5,30}$/.test(business)||!/^[a-f0-9]{32}$/i.test(secret))return reply(400)
   if(row)return reply(409)

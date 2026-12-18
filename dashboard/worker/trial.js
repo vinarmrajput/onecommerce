@@ -1,5 +1,5 @@
 // This endpoint is scoped to the authenticated user and never writes a store.
-const receiverOrigin=env=>(env.RECEIVER_ORIGIN||'https://onecommerce-test-callback.victoriouscup8.chatgpt.site').replace(/\/$/,'')
+const receiverOrigin=env=>{if(!env.RECEIVER_ORIGIN)throw Object.assign(Error('The production receiver is not configured.'),{status:502});return env.RECEIVER_ORIGIN.replace(/\/$/,'')}
 async function testConnection(req,env){
  const owner=req.headers.get('oai-authenticated-user-id')
  fail(owner,'Sign in first.',401)

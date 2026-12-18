@@ -53,7 +53,7 @@ createServer(async(req,res)=>{
  if(expectedAuth&&req.headers.authorization!==expectedAuth)return unauthorized(res)
  const headers={...req.headers,'oai-authenticated-user-id':sessionId(req)||newSession(res)}
  const request=new Request('http://localhost'+req.url,{method:req.method,headers,body:['GET','HEAD'].includes(req.method)?null:req,duplex:'half'})
- const response=await app.fetch(request,{DB,CALLBACK_KEY:process.env.CALLBACK_KEY,RECEIVER_ORIGIN:process.env.RECEIVER_ORIGIN,CHANNELS_JSON:process.env.CHANNELS_JSON,OPENAI_API_KEY:process.env.OPENAI_API_KEY})
+ const response=await app.fetch(request,{DB,CALLBACK_KEY:process.env.CALLBACK_KEY,RECEIVER_ORIGIN:process.env.RECEIVER_ORIGIN,CHANNELS_JSON:process.env.CHANNELS_JSON,OPENAI_API_KEY:process.env.OPENAI_API_KEY,REVIEW_MODE:process.env.REVIEW_MODE!=='false'})
  res.writeHead(response.status,Object.fromEntries(response.headers))
  res.end(Buffer.from(await response.arrayBuffer()))
 }).listen(port,host,()=>console.log('OneCommerce dashboard listening on '+host+':'+port))

@@ -4,7 +4,9 @@ OneCommerce helps merchants review incoming orders and track inventory, customer
 
 ## Source transfer status
 
-The source transfer is pending. This repository currently records the saved Sites revisions and excludes local credentials and runtime data. It cannot be built from this checkout yet.
+This checkout contains a partial recovery of the callback service in `receiver/`. The worker and two migrations were transcribed from prior source output. They still need comparison with the saved receiver commit. The dashboard, earlier local prototype and original test suites are pending transfer. Use the saved Sites revisions below as the authoritative sources.
+
+The recovery smoke checks run with `cd receiver && npm test` on Node.js 24. They cover WhatsApp and Instagram trial message filtering. They do not exercise webhook signatures, database operations or live Meta delivery.
 
 | Component | Sites version | Source commit |
 | --- | ---: | --- |

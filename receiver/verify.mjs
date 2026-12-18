@@ -7,8 +7,9 @@ import gateway from './dist/server/index.js'
 const key=n=>randomBytes(n).toString('hex')
 const db=new DatabaseSync(':memory:')
 db.exec(readFileSync('./drizzle/0000_trials.sql','utf8'))
+db.exec(readFileSync('./drizzle/0002_instagram_oauth.sql','utf8'))
 const env={CONTROL_KEY:key(32),ENCRYPTION_KEY:key(32),DB:{prepare(sql){
- const s=db.prepare(sql);return {bind(...a){return {first:()=>s.get(...a),run:()=>s.run(...a)}}}
+ const s=db.prepare(sql);return {bind(...a){return {first:()=>s.get(...a),all:()=>({results:s.all(...a)}),run:()=>s.run(...a)}}}
 }}}
 const secret=key(16)
 const call=(path,body,headers={})=>gateway.fetch(new Request('https://example.invalid'+path,{headers,...(body?{method:'POST',body}:{})}),env)
@@ -37,4 +38,29 @@ for(const source of ['WhatsApp','Instagram'])test(source+' temporary signed call
  assert.equal(db.prepare('SELECT encrypted FROM trials WHERE tenant=?').get(tenant).encrypted,'')
  await control('end')
  assert.equal((await call(path)).status,404)
+})
+test('Instagram OAuth stores an encrypted grant and returns only public profile data',async()=>{
+ const tenant='ig-'+key(32)
+ const liveEnv={...env,META_APP_ID:'app',META_APP_SECRET:'secret',META_UNIFIED_LOGIN_CONFIG_ID:'config',META_REDIRECT_URI:'https://receiver.example/instagram/oauth/callback',DASHBOARD_ORIGIN:'http://127.0.0.1:3000'}
+ const control=body=>gateway.fetch(new Request('https://example.invalid/instagram-control',{method:'POST',headers:{Authorization:'Bearer '+env.CONTROL_KEY,'Content-Type':'application/json'},body:JSON.stringify({tenant,...body})}),liveEnv)
+ const begin=await (await control({command:'start'})).json()
+ const state=new URL(begin.authorizeUrl).searchParams.get('state')
+ assert.ok(state)
+ const original=globalThis.fetch
+ globalThis.fetch=async url=>{
+  const text=String(url)
+  if(text.includes('/oauth/access_token'))return Response.json({access_token:'never-return-this-token'})
+  if(text.includes('/me/assigned_instagram_accounts'))return Response.json({data:[{id:'123456789',name:'Trail Club',username:'trailclub',profile_picture_url:'https://images.example/profile.jpg'}]})
+  throw Error('Unexpected Meta request')
+ }
+ try{
+  const callback=await gateway.fetch(new Request('https://example.invalid/instagram/oauth/callback?state='+state+'&code=approved'),liveEnv)
+  assert.equal(callback.status,302)
+  assert.match(callback.headers.get('location'),/instagram=connected/)
+ }finally{globalThis.fetch=original}
+ const listed=await (await control({command:'list'})).json()
+ assert.deepEqual(listed.accounts.map(x=>({id:x.id,name:x.name,username:x.username})),[{id:'123456789',name:'Trail Club',username:'trailclub'}])
+ assert.notEqual(db.prepare('SELECT encrypted FROM instagram_grants').get().encrypted,'never-return-this-token')
+ assert.equal((await control({command:'disconnect',account:'123456789'})).status,200)
+ assert.deepEqual((await (await control({command:'list'})).json()).accounts,[])
 })

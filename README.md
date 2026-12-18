@@ -16,10 +16,12 @@ npm --prefix dashboard run dev
 
 Open http://127.0.0.1:3000 for the dashboard preview. It uses a test identity and temporary in-memory storage. Keep this server local. For the earlier standalone SQLite version, see [the local app instructions](legacy/local/README.md).
 
+To exercise Instagram Unified Login locally, also run `npm --prefix receiver run dev`. Configure `dashboard/.env.local` and `receiver/.env.local` from their `.env.example` files, then expose the receiver on a public HTTPS URL and register `<public URL>/instagram/oauth/callback` in Meta. The receiver database is in-memory in local development; restart it to clear test connections.
+
 ## Project layout
 
 - [Dashboard](dashboard/README.md) contains the web interface, order extraction, channel integrations, worker, database migration, deployment bundle and tests. Edit `web/` and `worker/`, then rebuild `dist/`.
-- [Receiver](receiver/) contains the standalone callback worker at `dist/server/index.js`, the original verification tests and two migrations. Apply the migrations in filename order to a separate database. The worker reads `CONTROL_KEY` and `ENCRYPTION_KEY` from server secrets. The dashboard's `CALLBACK_KEY` must match the receiver's `CONTROL_KEY`.
+- [Receiver](receiver/) contains the standalone callback worker at `dist/server/index.js`, verification tests and migrations. Apply the migrations in filename order to a separate database. The worker reads `CONTROL_KEY` and `ENCRYPTION_KEY` from server secrets. The dashboard's `CALLBACK_KEY` must match the receiver's `CONTROL_KEY`. Instagram Unified Login additionally requires `META_APP_ID`, `META_APP_SECRET`, `META_UNIFIED_LOGIN_CONFIG_ID`, `META_REDIRECT_URI` and `DASHBOARD_ORIGIN`; see the dashboard guide.
 - [Local app](legacy/local/) contains the original standalone application with stock, payments, reporting and backup tests.
 
 Local tests use synthetic messages. Live WhatsApp and Instagram access requires merchant authorization and configuration with Meta. See the [pilot setup guide](dashboard/README.md) before enabling any imports.

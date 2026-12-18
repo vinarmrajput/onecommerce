@@ -31,6 +31,16 @@ This temporary test service does not make the dashboard or its production webhoo
 
 ## Direct Cloud API connection
 
+## Instagram OAuth connection
+
+Channels > Connect Instagram sends the signed-in store owner through Meta Unified Login. The public receiver creates an opaque, single-use OAuth state (10-minute expiry), performs the code exchange server-side, and encrypts the returned grant. The private dashboard receives only profile-safe fields: account ID, display name, handle and profile picture URL. One authorization may return multiple professional Instagram accounts; each can be removed independently from the store without affecting the others.
+
+Set these server-side values on the receiver: `META_APP_ID`, `META_APP_SECRET`, `META_UNIFIED_LOGIN_CONFIG_ID`, `META_REDIRECT_URI`, and `DASHBOARD_ORIGIN`. `META_REDIRECT_URI` must exactly match the public HTTPS callback registered in Meta and end in `/instagram/oauth/callback`. Set the dashboard `CALLBACK_KEY` to the same value as the receiver `CONTROL_KEY`, and set `RECEIVER_ORIGIN` on the dashboard when it differs from the standard receiver origin. Apply receiver migration `0002_instagram_oauth.sql` before enabling the button.
+
+The redirect must be public HTTPS, even when the dashboard is local. For local testing, tunnel the receiver (not the private dashboard), register that receiver callback in Meta, and set `DASHBOARD_ORIGIN=http://127.0.0.1:3000`. This first slice only syncs connected account identity. DMs, Reels, comments, outgoing replies, and webhook subscription management remain separate later slices.
+
+A disconnect removes that account's encrypted connection record after its last linked account is removed. It does not revoke the organizer's Meta consent or affect another selected Instagram account.
+
 A store owner with a dedicated WhatsApp Cloud API app can use Channels > Connect WhatsApp. The private server verifies the selected number against Meta with a one-use access token and an app secret proof. It never calls registration, migration or messaging APIs. The app secret is encrypted in the isolated receiver. Configure the unique returned URL and verification token on the dedicated app, subscribe to messages, and ensure that the app is subscribed to the correct WhatsApp account. Avoid replacing another provider's live subscription. This is an operator setup for a business-owned Cloud API app. Standard phone-app onboarding needs an eligible provider or Meta Coexistence setup.
 
 The receiver authorizes only the paired business and phone ID and validates the raw event signature. It encrypts pending message text, provider IDs and display names. Opening Overview, Inbox or Channels transfers them into the private store in batches, acknowledging only committed messages. They remain queued until synced. Each batch processes up to 20 messages starting from the oldest pending record. The receiver does not import historical conversations. Disconnecting drops the route and encrypted signing key after draining the queue. Remove the webhook subscription separately in Meta. The private store retains synced records.

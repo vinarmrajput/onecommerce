@@ -421,6 +421,7 @@ textarea{resize:vertical;min-height:80px}
 .networkcard .spread{margin:0 0 22px}
 .networkcard .actions{margin-top:auto}
 .networkcard p{font-size:14px;max-width:450px;margin:9px 0 22px}
+.igaccount{display:flex;align-items:center;gap:9px;margin:9px 0;padding:8px;border:1px solid var(--line);border-radius:10px}.igaccount img{width:32px;height:32px;border-radius:50%;object-fit:cover}.igaccount span{display:grid;gap:2px;min-width:0;flex:1}.igaccount small{color:var(--muted);overflow:hidden;text-overflow:ellipsis}.igaccount .btn{margin-left:auto}
 .networkcard h2{font-size:20px}
 .spread .socialIcon .channel{width:43px;height:43px;border-radius:12px}
 .spread .socialIcon .channel svg{width:37px;height:37px}

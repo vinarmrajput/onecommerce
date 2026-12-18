@@ -118,6 +118,8 @@ export default {async fetch(req,env){
   const wa=path.match(/^\/api\/whatsapp\/(\d+)$/)
   if(wa)return await waLink(req,env,+wa[1])
   if(path==='/api/trial')return await testConnection(req,env)
+  const instagram=path.match(/^\/api\/instagram\/(\d+)$/)
+  if(instagram)return await instagramLink(req,env,Number(instagram[1]))
   const endpoint=path.match(/^\/webhooks\/(meta|shopify|woo)$/)
   if(endpoint)return await hook(req,env,endpoint[1])
   const api=path.match(/^\/api\/stores\/(\d+)$/)
@@ -128,7 +130,7 @@ export default {async fetch(req,env){
   const mime={html:'text/html',css:'text/css',js:'text/javascript',woff2:'font/woff2',svg:'image/svg+xml'}
   return new Response(ext==='woff2'?Uint8Array.from(atob(assets[name]),c=>c.charCodeAt(0)):assets[name],{headers:{
    'Content-Type':mime[ext]||'text/plain','Cache-Control':'private, max-age=0, must-revalidate','X-Content-Type-Options':'nosniff',
-   'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'"
+   'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'; base-uri 'none'; form-action 'self'"
   }})
  }catch(e){
   const known=[400,401,403,404,405,409,413,502].includes(e.status)

@@ -7,7 +7,7 @@ function pack(s){
  return body
 }
 async function insertStore(db,owner,s){
- const sql=s.demo?'INSERT OR IGNORE INTO stores(owner,id,pilot,name,body) VALUES (?,1,?,?,?)':'INSERT INTO stores(owner,id,pilot,name,body) SELECT ?,COALESCE(MAX(id),1)+1,?,?,? FROM stores WHERE owner=? RETURNING id'
+ const sql=s.demo?'INSERT INTO stores(owner,id,pilot,name,body) VALUES (?,1,?,?,?) ON CONFLICT DO NOTHING':'INSERT INTO stores(owner,id,pilot,name,body) SELECT ?,COALESCE(MAX(id),1)+1,?,?,? FROM stores WHERE owner=? RETURNING id'
  const q=db.prepare(sql).bind(owner,crypto.randomUUID(),s.name,pack(s),...(s.demo?[]:[owner]))
  if(s.demo){await q.run();return 1}
  return (await q.first()).id

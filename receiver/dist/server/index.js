@@ -155,7 +155,7 @@ async function instagramInbound(req,url,env){
     const record={source:'Instagram',account,sender,name:username?'@'+username:'Instagram user '+sender.slice(-6),handle:username?'@'+username:'Instagram ID · '+sender,id:String(message.mid),ts:Number(event.timestamp)||Date.now(),line:text.slice(0,4096)}
     const dedupe=await mac(env.CONTROL_KEY,record.account+':'+record.id)
     const ciphertext=await secure(env,'igmsg:'+record.account+':'+dedupe,JSON.stringify(record))
-    writes.push(q('INSERT OR IGNORE INTO instagram_incoming(tenant,account,dedupe,ciphertext) VALUES (?,?,?,?)',linked.tenant,record.account,dedupe,ciphertext))
+    writes.push(q('INSERT INTO instagram_incoming(tenant,account,dedupe,ciphertext) VALUES (?,?,?,?) ON CONFLICT DO NOTHING',linked.tenant,record.account,dedupe,ciphertext))
    }
   }
  }
@@ -275,7 +275,7 @@ async function waManage(request,env){
   if(!/^\d{5,30}$/.test(destination)||!/^\d{5,30}$/.test(business)||!/^[a-f0-9]{32}$/i.test(secret))return reply(400)
   if(row)return reply(409)
   const id=uuid()
-  const result=await q('INSERT OR IGNORE INTO wa_routes (id,tenant,destination,business,encrypted) VALUES (?,?,?,?,?)',id,tenant,destination,business,await secure(env,'wa:'+id,secret)).run()
+  const result=await q('INSERT INTO wa_routes (id,tenant,destination,business,encrypted) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING',id,tenant,destination,business,await secure(env,'wa:'+id,secret)).run()
   if(!result.meta.changes)return reply(409)
   row=await current()
  }else if(command==='drop'){
@@ -335,7 +335,7 @@ async function waInbound(req,url,id,env){
      const message={source:'WhatsApp',account:route.destination,waba:route.business,sender,name:name||'WhatsApp customer',id:m.id,ts:+m.timestamp*1000||Date.now(),line:text.slice(0,4096)}
      const dedupe=await mac(env.CONTROL_KEY,id+':'+m.id)
      const sealed=await secure(env,id+':'+dedupe,JSON.stringify(message))
-     writes.push(q('INSERT OR IGNORE INTO wa_incoming(route,dedupe,ciphertext) VALUES (?,?,?)',id,dedupe,sealed))
+     writes.push(q('INSERT INTO wa_incoming(route,dedupe,ciphertext) VALUES (?,?,?) ON CONFLICT DO NOTHING',id,dedupe,sealed))
     }
    }
   }

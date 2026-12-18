@@ -18,9 +18,7 @@ services:
         sync: false
       - key: DASHBOARD_AUTH_PASSWORD
         sync: false
-      - key: DASHBOARD_OWNER_ID
-        sync: false
-      - key: DASHBOARD_OWNER_EMAIL
+      - key: DASHBOARD_SESSION_SECRET
         sync: false
       - key: CALLBACK_KEY
         sync: false

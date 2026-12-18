@@ -1,6 +1,6 @@
 # OneCommerce
 
-OneCommerce helps merchants review incoming orders and track inventory, customers, payments and expenses. The dashboard and message receiver are deployed separately. The dashboard is private. The receiver validates signed webhook deliveries.
+OneCommerce helps merchants review incoming orders and track inventory, customers, payments and expenses. The dashboard and message receiver are deployed separately. The dashboard can use signed anonymous browser sessions for basic testing, with optional Basic Auth as an extra access gate. The receiver validates signed webhook deliveries.
 
 ## Run locally
 
@@ -20,9 +20,11 @@ To exercise Instagram Unified Login locally, also run `npm --prefix receiver run
 
 ## Deploy on Render
 
-The root `render.yaml` defines two Node web services: `onecommerce-dashboard` and `onecommerce-receiver`, plus a managed Render PostgreSQL database. The dashboard is protected with HTTP Basic Auth and the receiver remains public for Meta webhooks. Both services bind to Render's `PORT` on `0.0.0.0`, expose `/healthz`, and run PostgreSQL migrations during startup.
+The root `render.yaml` defines two Node web services: `onecommerce-dashboard` and `onecommerce-receiver`, plus a managed Render PostgreSQL database. The receiver remains public for Meta webhooks. Both services bind to Render's `PORT` on `0.0.0.0`, expose `/healthz`, and run PostgreSQL migrations during startup.
 
-Create a Render Blueprint from this repository and fill the prompted secret values. Use the same random 64-character hex value for dashboard `CALLBACK_KEY` and receiver `CONTROL_KEY`. After Render gives both services their URLs, set `RECEIVER_ORIGIN` to the receiver URL and set `DASHBOARD_ORIGIN` to the dashboard URL. Set `META_REDIRECT_URI` to the receiver URL plus `/instagram/oauth/callback`, then update Meta's OAuth redirect URI and Instagram webhook callback to the deployed receiver URL plus `/instagram/webhook`. The Meta app must subscribe to `messages`.
+Create the two Render Web Services and a Render PostgreSQL database from this repository, or create a Render Blueprint and fill the prompted secret values. Use the same random 64-character hex value for dashboard `CALLBACK_KEY` and receiver `CONTROL_KEY`. After Render gives both services their URLs, set `RECEIVER_ORIGIN` to the receiver URL and set `DASHBOARD_ORIGIN` to the dashboard URL. Set `META_REDIRECT_URI` to the receiver URL plus `/instagram/oauth/callback`, then update Meta's OAuth redirect URI and Instagram webhook callback to the deployed receiver URL plus `/instagram/webhook`. The Meta app must subscribe to `messages`.
+
+For a basic multi-browser test deployment, leave `DASHBOARD_AUTH_USER` and `DASHBOARD_AUTH_PASSWORD` unset and set a stable `DASHBOARD_SESSION_SECRET`. The dashboard then assigns each browser profile a signed `HttpOnly` cookie and uses it as the data owner. Clearing cookies or using another browser creates a new test owner; this is not real authentication.
 
 Render PostgreSQL is now the production database. Local development and tests still use SQLite so they remain self-contained. The first Render database is configured as `0.5c-1g`; change that plan in `render.yaml` if the expected traffic or budget requires it. Existing local SQLite data is not copied automatically—export/import it before using the production dashboard if you need those records.
 

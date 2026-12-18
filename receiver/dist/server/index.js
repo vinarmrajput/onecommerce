@@ -62,11 +62,34 @@ async function instagramExchange(config,code){
  if(typeof body.access_token!=='string'||!body.access_token)return Object.assign(Error('Meta did not return an Instagram access token.'),{status:502})
  return body.access_token
 }
+async function instagramSend(env,tenant,account,recipient,text){
+ const q=(sql,...args)=>env.DB.prepare(sql).bind(...args)
+ if(typeof account!=='string'||!/^[0-9]{5,30}$/.test(account))return reply(400)
+ if(typeof recipient!=='string'||!/^[0-9A-Za-z_.:-]{1,160}$/.test(recipient))return reply(400)
+ if(typeof text!=='string'||!text.trim()||new TextEncoder().encode(text.trim()).length>1000)return reply(400)
+ const grant=await q('SELECT grants.id,grants.encrypted FROM instagram_accounts accounts JOIN instagram_grants grants ON grants.id=accounts.grant_id WHERE accounts.account=? AND accounts.tenant=?',account,tenant).first()
+ if(!grant)return reply(404)
+ const token=await secure(env,'ig:'+grant.id,null,grant.encrypted)
+ const url=new URL('https://graph.facebook.com/'+instagramGraphVersion+'/'+account+'/messages')
+ let response
+ try{
+  response=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({recipient:{id:recipient},message:{text:text.trim()}}),redirect:'error',signal:AbortSignal.timeout(12000)})
+ }catch{return reply(502)}
+ let body={}
+ try{body=await response.json()}catch{}
+ if(!response.ok){
+  const message=body?.error?.message
+  return asJSON({error:typeof message==='string'?message:'Instagram could not send this message.'},502)
+ }
+ if(typeof body.message_id!=='string')return asJSON({error:'Instagram did not confirm the message.'},502)
+ return asJSON({sent:true,messageId:body.message_id,recipientId:body.recipient_id||recipient})
+}
 async function instagramManage(request,env){
  if(request.method!=='POST'||!env.CONTROL_KEY||request.headers.get('authorization')!=='Bearer '+env.CONTROL_KEY)return reply(403)
- const {command,tenant,account,ack}=await request.json()
+ const {command,tenant,account,ack,recipient,text}=await request.json()
  if(typeof tenant!=='string'||!/^ig-[a-f0-9]{64}$/.test(tenant))return reply(400)
  const q=(sql,...args)=>env.DB.prepare(sql).bind(...args)
+ if(command==='send')return instagramSend(env,tenant,account,recipient,text)
  if(command==='start'){
   const state=uuid(),config=instagramConfig(env)
   await q('DELETE FROM instagram_oauth_attempts WHERE expires<=?',Date.now()).run()

@@ -62,6 +62,17 @@ test('Instagram OAuth stores an encrypted grant and returns only public profile 
  const listed=await (await control({command:'list'})).json()
  assert.deepEqual(listed.accounts.map(x=>({id:x.id,name:x.name,username:x.username})),[{id:'123456789',name:'Trail Club',username:'trailclub'}])
  assert.notEqual(db.prepare('SELECT encrypted FROM instagram_grants').get().encrypted,'never-return-this-token')
+ const originalSend=globalThis.fetch
+ globalThis.fetch=async(url,options)=>{
+  assert.equal(String(url),'https://graph.facebook.com/v27.0/123456789/messages')
+  assert.match(options.headers.Authorization,/^Bearer /)
+  assert.deepEqual(JSON.parse(options.body),{recipient:{id:'987654321'},message:{text:'Hello from OneCommerce'}})
+  return Response.json({recipient_id:'987654321',message_id:'sent-1'})
+ }
+ try{
+  const sent=await (await control({command:'send',account:'123456789',recipient:'987654321',text:'Hello from OneCommerce'})).json()
+  assert.deepEqual(sent,{sent:true,messageId:'sent-1',recipientId:'987654321'})
+ }finally{globalThis.fetch=originalSend}
  assert.equal((await control({command:'disconnect',account:'123456789'})).status,200)
  assert.deepEqual((await (await control({command:'list'})).json()).accounts,[])
 })

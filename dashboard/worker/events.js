@@ -90,7 +90,9 @@ async function receive(s,events,env){
   const ts=e.ts||r.at
   const pos=r.times.findIndex(t=>t>ts)
   const index=pos<0?r.lines.length:pos
+  const directions=r.directions??=Array(r.lines.length).fill('incoming')
   r.times.splice(index,0,ts);r.lines.splice(index,0,e.line.slice(0,4096))
+  directions.splice(index,0,'incoming')
   s.inbox=[r,...s.inbox.filter(x=>x!==r)]
   if(e.lines){
    const items=e.lines.map(l=>({product:s.products.find(p=>p.sku===l.sku.toUpperCase())?.id,qty:l.qty}))

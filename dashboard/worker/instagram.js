@@ -27,6 +27,25 @@ async function instagramLink(req,env,id){
   const result=await instagramRelay(env,rec,'start')
   return json({authorizeUrl:result.authorizeUrl})
  }
+ if(data.action==='send'){
+  fail(typeof data.ticket==='number'&&Number.isSafeInteger(data.ticket),'Conversation is no longer available.')
+  const ticket=s.inbox.find(row=>row.id===data.ticket)
+  fail(ticket?.thread,'Conversation is no longer available.')
+  let thread
+  try{thread=JSON.parse(ticket.thread)}catch{thread=null}
+  const [source,account,recipient]=Array.isArray(thread)?thread:[]
+  fail(source==='Instagram'&&/^\d{5,30}$/.test(String(account))&&typeof recipient==='string'&&recipient.length<=160,'Instagram recipient is unavailable.')
+  const text=String(data.text??'').trim()
+  fail(text&&new TextEncoder().encode(text).length<=1000,'Write a message up to 1,000 bytes.')
+  const result=await instagramRelay(env,rec,'send',{account:String(account),recipient,text})
+  const at=Date.now()
+  ticket.lines.push(text)
+  ;(ticket.times??=[]).push(at)
+  ;(ticket.directions??=Array(ticket.lines.length-1).fill('incoming')).push('outgoing')
+  ticket.at=at
+  await commit(env.DB,rec,s)
+  return json({sent:true,messageId:result.messageId,revision:rec.revision})
+ }
  if(data.action==='disconnect'){
   fail(typeof data.account==='string'&&/^\d{5,30}$/.test(data.account),'Refresh the Instagram connection first.')
   await instagramRelay(env,rec,'disconnect',{account:data.account})

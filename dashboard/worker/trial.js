@@ -17,7 +17,11 @@ async function receiverRequest(stage,url,options={}){
   const reason=e.name==='TimeoutError'?'timed out':'could not reach the receiver'
   fail(false,'Connection check '+reason+' during '+stage+'. Please retry.',502)
  }
- fail(res.ok,'Receiver returned HTTP '+res.status+' during '+stage+'. Please retry.',502)
+ if(!res.ok){
+  let detail=''
+  try{detail=(await res.clone().json()).error||''}catch{}
+  fail(false,detail||'Receiver returned HTTP '+res.status+' during '+stage+'. Please retry.',502)
+ }
  return res
 }
 async function executeTrial(owner,env,{action,source,destination,secret}){

@@ -353,6 +353,7 @@ async function act(value){
  case 'igConnect':return manageInstagram('start')
  case 'igRefresh':return manageInstagram('info')
  case 'igRemove':return show('Disconnect Instagram account','<p>This removes only this Instagram account from '+esc(s.name)+'. Other connected Instagram accounts and existing inbox records remain.</p>','Disconnect',()=>manageInstagram('disconnect',{account:n}))
+ case 'sendInstagram':return sendInstagram(+n)
  case 'syncNow':return s.whatsapp?waSync():s.instagram?.length?igSync():load(id)
  case 'simulate':return simulate(n,k)
  case 'pilot':return save('pilot',{channel:n,on:!s.enabled?.[n]},s.enabled?.[n]?'Import paused':'Ready for new events')
@@ -534,7 +535,7 @@ function inboxPage(){
 function conversation(r){
  const d=readTicket(s,r)
  const customer=`<div class="chatname">${ib('backInbox','ChevronLeft','Back to inbox','phoneback')}${person(r.name,r.id)}${via(r.channel)}<span class="tag">${s.demo?'Sample':esc(r.source)}</span></div>`
- const msgs=`<div class="chat"><small>${esc(r.handle)} · ${when(r.at,true)} · ${new Date(r.at).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit'})} IST</small>${r.lines.map(t=>`<div class="bubble">${esc(t)}</div>`).join('')}</div>`
+ const msgs=`<div class="chat"><small>${esc(r.handle)} · ${when(r.at,true)} · ${new Date(r.at).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit'})} IST</small>${r.lines.map((t,i)=>`<div class="bubble ${r.directions?.[i]==='outgoing'?'outgoing':''}">${esc(t)}</div>`).join('')}</div>`
  const lineItems=d.matches.map(p=>`<div class="prodline">${tile('Package')}<div><b>${esc(p.name)}</b><small>${esc(p.variant)} · Qty ${p.qty} · ${p.stock} available</small></div><strong>${money(p.qty*p.price)}</strong></div>`).join('')
  const saved=r.order||r.stage==='Closed'
  const service=['Cancellation','Return','Support','Payment check'].includes(d.status)
@@ -544,7 +545,8 @@ function conversation(r){
  ${row('Delivery',esc(d.address)||'Awaiting address')}${row('Payment',esc(d.method)+' · Unpaid')}<hr>${row('Order total',money(d.total))}`
  const rename=r.thread?button('alias:'+r.id,'Set customer name','UserRoundPen','link'):''
  const controls=r.order?button('order:'+r.order,'View order','ShoppingBag','primary')+rename:saved?button('dismiss:'+r.id,'Reopen','Undo2')+rename:((d.status==='Ready'?button('approve:'+r.id,'Confirm order','Check','primary'):s.demo&&!r.analysis&&d.status==='Needs address'?button('reply:'+r.id,'Simulate address reply','Reply','primary'):'')+(service?'':button('editTicket:'+r.id,d.status==='Enquiry'?'Create draft':'Edit draft','Pencil'))+rename+button('dismiss:'+r.id,'Dismiss','','link'))
- return customer+msgs+'<div class="draft">'+(r.analysis?'<p class="origin">'+esc(r.analysis.engine)+(d.status==='Review'?' · Verify products, quantities and totals':'')+'</p>':'')+inner+'<div class="actions">'+controls+'</div></div>'
+ const composer=!s.demo&&r.source==='Instagram'&&r.thread?'<div class="replybox"><textarea id="instagram-reply-'+r.id+'" maxlength="1000" placeholder="Write a reply to this Instagram customer" aria-label="Instagram reply"></textarea>'+button('sendInstagram:'+r.id,'Send message','Send','primary')+'</div>':''
+ return customer+msgs+composer+'<div class="draft">'+(r.analysis?'<p class="origin">'+esc(r.analysis.engine)+(d.status==='Review'?' · Verify products, quantities and totals':'')+'</p>':'')+inner+'<div class="actions">'+controls+'</div></div>'
 }
 
 let trialSeq=0
@@ -708,4 +710,18 @@ async function manageInstagram(action,fields={}){
 }
 async function igSync(){
  try{await instagramRequest('sync');await load(id)}catch(error){if(error instanceof Error)toast(error.message)}
+}
+async function sendInstagram(ticketId){
+ if(busy)return
+ const r=find(s.inbox,ticketId),field=document.querySelector('#instagram-reply-'+ticketId),text=field?.value.trim()||''
+ if(!text)return toast('Write a message first.')
+ busy=true
+ if(field)field.disabled=true
+ try{
+  await instagramRequest('send',{ticket:ticketId,text,revision},id)
+  await request(undefined,id)
+  ticket=ticketId
+  render()
+  toast('Instagram message sent')
+ }catch(error){toast(error.message)}finally{busy=false}
 }

@@ -7,7 +7,7 @@ function pack(s){
  return body
 }
 async function insertStore(db,owner,s){
- const sql=s.demo?'INSERT OR IGNORE INTO stores(owner,id,pilot,name,body) VALUES (?,1,?,?,?)':'INSERT INTO stores(owner,id,pilot,name,body) SELECT ?,COALESCE(MAX(id),1)+1,?,?,? FROM stores WHERE owner=? RETURNING id'
+ const sql=s.demo?'INSERT INTO stores(owner,id,pilot,name,body) VALUES (?,1,?,?,?) ON CONFLICT DO NOTHING':'INSERT INTO stores(owner,id,pilot,name,body) SELECT ?,COALESCE(MAX(id),1)+1,?,?,? FROM stores WHERE owner=? RETURNING id'
  const q=db.prepare(sql).bind(owner,crypto.randomUUID(),s.name,pack(s),...(s.demo?[]:[owner]))
  if(s.demo){await q.run();return 1}
  return (await q.first()).id
@@ -62,7 +62,7 @@ async function serveStore(req,env,id){
     fail(s.demo&&providers.includes(data.channel),'Use the demo store for tests.')
     const events=fixture(data.channel,data.scenario)
     await receive(s,events,env)
-   }else if(['sample','dismiss','reply','approve'].includes(action))handleInbox(s,action,data)
+   }else if(['sample','dismiss','reply','approve','alias'].includes(action))handleInbox(s,action,data)
    else{
     change(s,action,data)
     if(action==='order'&&data.ticket){
@@ -118,6 +118,8 @@ export default {async fetch(req,env){
   const wa=path.match(/^\/api\/whatsapp\/(\d+)$/)
   if(wa)return await waLink(req,env,+wa[1])
   if(path==='/api/trial')return await testConnection(req,env)
+  const instagram=path.match(/^\/api\/instagram\/(\d+)$/)
+  if(instagram)return await instagramLink(req,env,Number(instagram[1]))
   const endpoint=path.match(/^\/webhooks\/(meta|shopify|woo)$/)
   if(endpoint)return await hook(req,env,endpoint[1])
   const api=path.match(/^\/api\/stores\/(\d+)$/)
@@ -128,7 +130,7 @@ export default {async fetch(req,env){
   const mime={html:'text/html',css:'text/css',js:'text/javascript',woff2:'font/woff2',svg:'image/svg+xml'}
   return new Response(ext==='woff2'?Uint8Array.from(atob(assets[name]),c=>c.charCodeAt(0)):assets[name],{headers:{
    'Content-Type':mime[ext]||'text/plain','Cache-Control':'private, max-age=0, must-revalidate','X-Content-Type-Options':'nosniff',
-   'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'"
+   'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'; base-uri 'none'; form-action 'self'"
   }})
  }catch(e){
   const known=[400,401,403,404,405,409,413,502].includes(e.status)

@@ -19,6 +19,13 @@ function toast(msg){
  $('#toast').textContent=msg;$('#toast').classList.add('visible')
  clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),3500)
 }
+function loading(el,label){
+ if(!el)return()=>{}
+ const html=el.innerHTML
+ el.disabled=true;el.classList.add('loading');el.setAttribute('aria-busy','true')
+ el.innerHTML='<span class="loader" aria-hidden="true"></span>'+label
+ return()=>{if(!el.isConnected)return;el.disabled=false;el.classList.remove('loading');el.removeAttribute('aria-busy');el.innerHTML=html}
+}
 async function request(config,storeId){
  const data=await storeRequest(storeId||id||1,config)
  applyState(data)
@@ -29,7 +36,20 @@ function applyState(data){
  try{localStorage.setItem('oc-cloud-store',id)}catch{}
 }
 async function load(storeId){
- try{await request(undefined,storeId);go(route())}
+ try{
+  await request(undefined,storeId)
+  const pageUrl=typeof location.href==='string'?location.href:'https://onecommerce.local/'+(location.hash||'')
+  const instagramResult=new URL(pageUrl).searchParams.get('instagram')
+  if(instagramResult){
+   history.replaceState(null,'',location.pathname+location.hash)
+   if(instagramResult==='connected'&&!s.demo){
+    await instagramRequest('sync',{},id)
+    await request(undefined,id)
+    toast('Instagram account connected')
+   }else if(instagramResult==='failed')toast('Instagram could not be connected. Try again.')
+  }
+  go(route())
+ }
  catch(e){
    if(+storeId>1&&e.message==='Store not found.')return load(1)
    $('#app').innerHTML='<div class="empty">Unable to load your store.'+button('refresh','Retry','RefreshCw')+'</div>'
@@ -335,7 +355,13 @@ async function act(value){
  case 'waMobile':return show('Keep your WhatsApp Business app','<p>To use your current number on both your phone and OneCommerce, you need an eligible WhatsApp Coexistence connection through Meta or a supported provider.</p><p>Check with your provider before making changes. OneCommerce cannot enroll an app-only number directly yet.</p>'+button('waSetup','Back to connection','Cable'))
  case 'waRefresh':return manageWA('info')
  case 'waRemove':return show('Disconnect WhatsApp','<p>Stop new imports for this store and remove the encrypted signing key. Existing inbox records remain. Remove this callback in Meta separately.</p>','Disconnect',()=>manageWA('disconnect',{route:s.whatsapp.route}))
- case 'syncNow':return s.whatsapp?waSync():load(id)
+ case 'igSetup':return igSetup()
+ case 'igStore':await load(+n);if(id===+n)return igSetup();return
+ case 'igConnect':return manageInstagram('start')
+ case 'igRefresh':return manageInstagram('info')
+ case 'igRemove':return show('Disconnect Instagram account','<p>This removes only this Instagram account from '+esc(s.name)+'. Other connected Instagram accounts and existing inbox records remain.</p>','Disconnect',()=>manageInstagram('disconnect',{account:n}))
+ case 'sendInstagram':return sendInstagram(+n)
+ case 'syncNow':return s.whatsapp?waSync():s.instagram?.length?igSync():load(id)
  case 'simulate':return simulate(n,k)
  case 'pilot':return save('pilot',{channel:n,on:!s.enabled?.[n]},s.enabled?.[n]?'Import paused':'Ready for new events')
  case 'ai':return show('Message analysis',s.ai?'<p>Use catalog matching only for future messages?</p>':'<p>New customer message text and your product catalog will be sent to OpenAI for analysis. Enable only when you have permission to process these records.</p>',s.ai?'Turn off AI':'Enable AI',()=>save('ai',{on:!s.ai},'Analysis settings updated'))
@@ -346,6 +372,10 @@ async function act(value){
  case 'reply':ticket=+n;return save('reply',{id:+n},'Address matched to this draft')
  case 'dismiss':return save('dismiss',{id:+n},'Conversation updated')
  case 'approve':ticket=+n;return save('approve',{id:+n},'Order created and stock updated',()=>orderDetails(s.orders[0].id))
+ case 'alias':{
+  const r=find(s.inbox,n)
+  return show('Set customer name',input('Customer name','name',r.name,'text','required autofocus')+input('Instagram handle (optional)','handle',r.handle,'text','placeholder="@username"'),'Save name',d=>save('alias',{id:+n,name:d.name,handle:d.handle},'Customer name saved',()=>{ticket=+n;render()}))
+ }
  case 'editTicket':{
    const r=find(s.inbox,n),d=readTicket(s,r)
    return newOrder(r.thread?null:s.customers.find(c=>c.name===r.name)?.id,{ticket:r.id,name:r.name,channel:r.channel,text:d.text,items:d.items,method:d.method,address:d.address,missing:[]})
@@ -428,6 +458,7 @@ if(typeof window.setInterval==='function')window.setInterval(async()=>{
  const current=id,seen=revision
  try{
   if(s.whatsapp)await whatsappRequest('sync',{},current)
+  else if(s.instagram?.length)await instagramRequest('sync',{},current)
   const newer=await storeRequest(current,undefined,seen)
   if(current!==id||seen!==revision||busy||modal.open||query||newer.revision<=seen||!['Inbox','Overview','Channels'].includes(page))return
   const selected=ticket
@@ -461,6 +492,11 @@ function connections(){
   const detail=w?esc(w.number)+' · '+esc(w.name||s.name):'Bring new WhatsApp messages into your private store for review.'
   return `<section class="card networkcard"><div class="spread">${channelBadge(c)}<span class="tag ${w?.received?'Ready':''}">${label}</span></div><h2>WhatsApp Business</h2><p>${detail}</p>
   <div class="actions">${button('waSetup',w?'Manage connection':'Connect WhatsApp','Cable','primary')}${s.demo?button('scenario:WhatsApp','Test a message','Play')+button('trial:WhatsApp','Check connection','Activity','link'):w?button('syncNow','Sync inbox','RefreshCw'):''}</div></section>`
+ }
+ if(c==='Instagram'&&!s.demo){
+  const accounts=Array.isArray(s.instagram)?s.instagram:[]
+  const summary=accounts.length?accounts.map(account=>`<div class="igaccount">${account.profilePictureUrl?'<img src="'+esc(account.profilePictureUrl)+'" alt="" referrerpolicy="no-referrer">':brandIcon('Instagram')}<span><b>${esc(account.name)}</b><small>@${esc(account.username)}</small></span>${button('igRemove:'+account.id,'Disconnect','Unplug','link')}</div>`).join(''):'Connect a professional Instagram account to bring its profile into this private store.'
+  return `<section class="card networkcard"><div class="spread">${channelBadge(c)}<span class="tag ${accounts.length?'Ready':''}">${accounts.length?accounts.length+' connected':'Not connected'}</span></div><h2>Instagram</h2><p>${accounts.length?'Connected profiles for this store:':''}</p>${summary}<div class="actions">${button('igSetup',accounts.length?'Manage accounts':'Connect Instagram','Cable','primary')}${accounts.length?button('igRefresh','Refresh profiles','RefreshCw','link'):''}</div></section>`
  }
  const active=setups.includes(c)&&s.enabled?.[c]
  const recent=s.received?.[c]
@@ -506,7 +542,7 @@ function inboxPage(){
 function conversation(r){
  const d=readTicket(s,r)
  const customer=`<div class="chatname">${ib('backInbox','ChevronLeft','Back to inbox','phoneback')}${person(r.name,r.id)}${via(r.channel)}<span class="tag">${s.demo?'Sample':esc(r.source)}</span></div>`
- const msgs=`<div class="chat"><small>${esc(r.handle)} · ${when(r.at,true)} · ${new Date(r.at).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit'})} IST</small>${r.lines.map(t=>`<div class="bubble">${esc(t)}</div>`).join('')}</div>`
+ const msgs=`<div class="chat"><small>${esc(r.handle)} · ${when(r.at,true)} · ${new Date(r.at).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit'})} IST</small>${r.lines.map((t,i)=>`<div class="bubble ${r.directions?.[i]==='outgoing'?'outgoing':''}">${esc(t)}</div>`).join('')}</div>`
  const lineItems=d.matches.map(p=>`<div class="prodline">${tile('Package')}<div><b>${esc(p.name)}</b><small>${esc(p.variant)} · Qty ${p.qty} · ${p.stock} available</small></div><strong>${money(p.qty*p.price)}</strong></div>`).join('')
  const saved=r.order||r.stage==='Closed'
  const service=['Cancellation','Return','Support','Payment check'].includes(d.status)
@@ -514,8 +550,10 @@ function conversation(r){
  <div class="draftheading">${icon('Sparkles',19)}<h2>Order draft</h2><span class="tag ${d.status.split(' ')[0]}">${d.status}</span></div>
  ${lineItems}
  ${row('Delivery',esc(d.address)||'Awaiting address')}${row('Payment',esc(d.method)+' · Unpaid')}<hr>${row('Order total',money(d.total))}`
- const controls=r.order?button('order:'+r.order,'View order','ShoppingBag','primary'):saved?button('dismiss:'+r.id,'Reopen','Undo2'):((d.status==='Ready'?button('approve:'+r.id,'Confirm order','Check','primary'):s.demo&&!r.analysis&&d.status==='Needs address'?button('reply:'+r.id,'Simulate address reply','Reply','primary'):'')+(service?'':button('editTicket:'+r.id,d.status==='Enquiry'?'Create draft':'Edit draft','Pencil'))+button('dismiss:'+r.id,'Dismiss','','link'))
- return customer+msgs+'<div class="draft">'+(r.analysis?'<p class="origin">'+esc(r.analysis.engine)+(d.status==='Review'?' · Verify products, quantities and totals':'')+'</p>':'')+inner+'<div class="actions">'+controls+'</div></div>'
+ const rename=r.thread?button('alias:'+r.id,'Set customer name','UserRoundPen','link'):''
+ const controls=r.order?button('order:'+r.order,'View order','ShoppingBag','primary')+rename:saved?button('dismiss:'+r.id,'Reopen','Undo2')+rename:((d.status==='Ready'?button('approve:'+r.id,'Confirm order','Check','primary'):s.demo&&!r.analysis&&d.status==='Needs address'?button('reply:'+r.id,'Simulate address reply','Reply','primary'):'')+(service?'':button('editTicket:'+r.id,d.status==='Enquiry'?'Create draft':'Edit draft','Pencil'))+rename+button('dismiss:'+r.id,'Dismiss','','link'))
+ const composer=!s.demo&&r.source==='Instagram'&&r.thread?'<div class="replybox"><textarea id="instagram-reply-'+r.id+'" maxlength="1000" placeholder="Write a reply to this Instagram customer" aria-label="Instagram reply"></textarea>'+button('sendInstagram:'+r.id,'Send message','Send','primary')+'</div>':''
+ return customer+msgs+composer+'<div class="draft">'+(r.analysis?'<p class="origin">'+esc(r.analysis.engine)+(d.status==='Review'?' · Verify products, quantities and totals':'')+'</p>':'')+inner+'<div class="actions">'+controls+'</div></div>'
 }
 
 let trialSeq=0
@@ -642,4 +680,57 @@ async function manageWA(action,fields={}){
 }
 async function waSync(){
  try{await whatsappRequest('sync');await load(id)}catch(e){error(e.message)}
+}
+async function instagramRequest(action,fields={},store=id){
+ const res=await fetch('/api/instagram/'+Number(store),{method:'POST',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json','X-OneCommerce':'instagram'},body:JSON.stringify({action,...fields})})
+ if(!res.headers.get('content-type')?.includes('application/json'))throw Error('Sign in again to manage Instagram.')
+ const result=await res.json()
+ if(!res.ok)throw Error(result.error||'Could not reach Instagram.')
+ return result
+}
+function igSetup(){
+ if(s.demo)return show('Connect Instagram','<p>Choose a private store before connecting an organizer Instagram account. Demo orders and products stay separate.</p>'+stores.filter(x=>!x.demo).map(x=>actionRow('igStore:'+x.id,'Store',x.name,'Open store and connect Instagram')).join('')+button('addStore','Create a private store','Plus','primary stretch'))
+ const accounts=Array.isArray(s.instagram)?s.instagram:[]
+ if(accounts.length)return show('Instagram accounts',accounts.map(account=>actionRow('igRemove:'+account.id,'Instagram',account.name,'@'+account.username+' · Disconnect this account')).join('')+button('igConnect','Add another account','Plus','primary stretch'))
+ show('Connect Instagram','<p>Sign in with Meta to authorize one or more professional Instagram accounts. OneCommerce never asks for your Instagram password.</p><p>After Meta confirms access, we save only the profile details needed to identify each account in this store.</p>','Continue to Instagram',()=>manageInstagram('start'))
+}
+async function manageInstagram(action,fields={}){
+ if(busy)return
+ busy=true
+ const current=id
+ const stopLoading=loading(modal.querySelector('button[type="submit"]')||document.querySelector('[data-act="igConnect"]'),action==='start'?'Connecting…':'Working…')
+ try{
+  if(action==='start'){
+   const result=await instagramRequest(action,fields,current)
+   const authorizeUrl=new URL(result.authorizeUrl)
+   if(authorizeUrl.protocol!=='https:'||!['www.facebook.com','business.facebook.com'].includes(authorizeUrl.hostname))throw Error('Instagram returned an invalid login address.')
+   location.assign(authorizeUrl.toString())
+   return
+  }
+  await instagramRequest(action,fields,current)
+  if(id!==current)return
+  await request(undefined,current)
+  render()
+  if(action==='disconnect')toast('Instagram account disconnected')
+ }catch(error){
+  show('Instagram connection','<p>'+esc(error.message)+'</p>'+button('igSetup','Back to Instagram','Cable','primary'))
+ }finally{busy=false;stopLoading()}
+}
+async function igSync(){
+ try{await instagramRequest('sync');await load(id)}catch(error){if(error instanceof Error)toast(error.message)}
+}
+async function sendInstagram(ticketId){
+ if(busy)return
+ const r=find(s.inbox,ticketId),field=document.querySelector('#instagram-reply-'+ticketId),text=field?.value.trim()||''
+ if(!text)return toast('Write a message first.')
+ busy=true
+ const stopLoading=loading(document.querySelector('[data-act="sendInstagram:'+ticketId+'"]'),'Sending…')
+ if(field)field.disabled=true
+ try{
+  await instagramRequest('send',{ticket:ticketId,text,revision},id)
+  await request(undefined,id)
+  ticket=ticketId
+  render()
+  toast('Instagram message sent')
+ }catch(error){toast(error.message)}finally{busy=false;if(field?.isConnected)field.disabled=false;stopLoading()}
 }

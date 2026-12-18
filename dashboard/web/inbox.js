@@ -39,6 +39,16 @@ export function handleInbox(s,action,d){
    const fresh=sampleTicket(i,Math.max(0,...s.inbox.map(x=>x.id))+1)
    fresh.at=Date.now();s.inbox.unshift(fresh);return
  }
+ if(action==='alias'){
+  check(r&&r.thread,'This customer conversation is no longer available.')
+  const name=String(d.name??'').trim(),handle=String(d.handle??'').trim()
+  check(name&&name.length<=80,'Enter a customer name up to 80 characters.')
+  check(handle.length<=160,'Please shorten the Instagram handle.')
+  ;(s.inboxAliases??={})[r.thread]={name,handle}
+  r.name=name
+  if(handle)r.handle=handle
+  return
+ }
  check(r&&!r.order,'Order already processed.')
  if(action==='dismiss'){r.stage=r.stage==='Closed'?'Open':'Closed';return}
  const draft=readTicket(s,r)

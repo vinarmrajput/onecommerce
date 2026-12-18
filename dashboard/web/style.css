@@ -58,6 +58,8 @@ main{padding:26px var(--pad) 44px;max-width:1750px;margin:auto}
 .btn.primary{background:var(--accent);border-color:#454bdc;color:#fff;box-shadow:0 2px 3px #484cda21;min-height:39px}
 .primary:hover{background:#4148cf}
 .btn:disabled{opacity:.6;cursor:wait}
+.loader{display:inline-block;width:15px;height:15px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:loader-spin .7s linear infinite;flex:none}
+@keyframes loader-spin{to{transform:rotate(360deg)}}
 .btn.link,.btn.ghost{border:0;box-shadow:none;min-height:30px;padding:0;color:var(--accent);background:transparent;font-weight:550}
 .btn.ghost{color:var(--gray);width:30px;margin-right:-7px}
 .btn.link:hover,.btn.ghost:hover{color:#2e329d}
@@ -421,6 +423,7 @@ textarea{resize:vertical;min-height:80px}
 .networkcard .spread{margin:0 0 22px}
 .networkcard .actions{margin-top:auto}
 .networkcard p{font-size:14px;max-width:450px;margin:9px 0 22px}
+.igaccount{display:flex;align-items:center;gap:9px;margin:9px 0;padding:8px;border:1px solid var(--line);border-radius:10px}.igaccount img{width:32px;height:32px;border-radius:50%;object-fit:cover}.igaccount span{display:grid;gap:2px;min-width:0;flex:1}.igaccount small{color:var(--muted);overflow:hidden;text-overflow:ellipsis}.igaccount .btn{margin-left:auto}
 .networkcard h2{font-size:20px}
 .spread .socialIcon .channel{width:43px;height:43px;border-radius:12px}
 .spread .socialIcon .channel svg{width:37px;height:37px}
@@ -456,6 +459,8 @@ textarea{resize:vertical;min-height:80px}
 .chat{display:flex;align-items:flex-start;flex-direction:column;gap:6px;padding:23px 25px}
 .chat small{margin-bottom:6px}
 .bubble{max-width:95%;background:#f1f3f8;border-radius:4px 15px 15px 15px;padding:11px 15px;line-height:1.5;overflow-wrap:anywhere}
+.bubble.outgoing{align-self:flex-end;background:#5a5fe8;color:white;border-radius:15px 4px 15px 15px}
+.replybox{display:flex;gap:10px;align-items:flex-end;padding:0 25px 20px}.replybox textarea{flex:1;min-height:48px;max-height:140px;resize:vertical;border:1px solid var(--border);border-radius:10px;padding:12px 14px;font:inherit;line-height:1.4}.replybox .btn{flex:none}
 .draft{padding:20px;margin:0 24px;border:1px solid #dcdefa;border-radius:13px;background:linear-gradient(#f8f8ff,white 120px)}
 .draftheading{margin-bottom:17px;color:#4d4dc5;gap:8px}
 .draftheading h2{color:var(--ink)}
@@ -505,6 +510,7 @@ textarea{resize:vertical;min-height:80px}
  .chatname .avatar{width:30px;height:30px;font-size:11px}
  .chatname .via{margin-left:auto}
  .chat{padding:18px 14px}
+ .replybox{padding:0 14px 16px}.replybox .btn{min-height:40px}
  .draft{margin:0 10px;padding:14px}
  .draft .actions{gap:7px}
  .draft .actions .btn{font-size:12px;padding:0 9px}

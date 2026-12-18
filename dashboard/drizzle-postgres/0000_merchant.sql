@@ -1,0 +1,9 @@
+CREATE TABLE stores (
+  owner TEXT NOT NULL,
+  id INTEGER NOT NULL,
+  pilot TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  body TEXT NOT NULL,
+  PRIMARY KEY(owner,id)
+);

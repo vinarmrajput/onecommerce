@@ -14,12 +14,22 @@ npm --prefix legacy/local test
 npm --prefix dashboard run dev
 ```
 
-Open http://127.0.0.1:3000 for the dashboard preview. It uses a test identity and temporary in-memory storage. Keep this server local. For the earlier standalone SQLite version, see [the local app instructions](legacy/local/README.md).
+Open http://127.0.0.1:3000 for the dashboard preview. It uses a test identity and local SQLite storage under `dashboard/data/local.sqlite`; the receiver uses `receiver/data/local.sqlite`. Both paths are ignored by Git and persist across local restarts. Keep these servers local. For the earlier standalone SQLite version, see [the local app instructions](legacy/local/README.md).
+
+To exercise Instagram Unified Login locally, also run `npm --prefix receiver run dev`. Configure `dashboard/.env.local` and `receiver/.env.local` from their `.env.example` files, then expose the receiver on a public HTTPS URL and register `<public URL>/instagram/oauth/callback` in Meta. Local data remains until you delete the ignored SQLite files.
+
+## Deploy on Render
+
+The root `render.yaml` defines two Node web services: `onecommerce-dashboard` and `onecommerce-receiver`, plus a managed Render PostgreSQL database. The dashboard is protected with HTTP Basic Auth and the receiver remains public for Meta webhooks. Both services bind to Render's `PORT` on `0.0.0.0`, expose `/healthz`, and run PostgreSQL migrations during startup.
+
+Create a Render Blueprint from this repository and fill the prompted secret values. Use the same random 64-character hex value for dashboard `CALLBACK_KEY` and receiver `CONTROL_KEY`. After Render gives both services their URLs, set `RECEIVER_ORIGIN` to the receiver URL and set `DASHBOARD_ORIGIN` to the dashboard URL. Set `META_REDIRECT_URI` to the receiver URL plus `/instagram/oauth/callback`, then update Meta's OAuth redirect URI and Instagram webhook callback to the deployed receiver URL plus `/instagram/webhook`. The Meta app must subscribe to `messages`.
+
+Render PostgreSQL is now the production database. Local development and tests still use SQLite so they remain self-contained. The first Render database is configured as `0.5c-1g`; change that plan in `render.yaml` if the expected traffic or budget requires it. Existing local SQLite data is not copied automatically—export/import it before using the production dashboard if you need those records.
 
 ## Project layout
 
 - [Dashboard](dashboard/README.md) contains the web interface, order extraction, channel integrations, worker, database migration, deployment bundle and tests. Edit `web/` and `worker/`, then rebuild `dist/`.
-- [Receiver](receiver/) contains the standalone callback worker at `dist/server/index.js`, the original verification tests and two migrations. Apply the migrations in filename order to a separate database. The worker reads `CONTROL_KEY` and `ENCRYPTION_KEY` from server secrets. The dashboard's `CALLBACK_KEY` must match the receiver's `CONTROL_KEY`.
+- [Receiver](receiver/) contains the standalone callback worker at `dist/server/index.js`, verification tests and migrations. Apply the migrations in filename order to a separate database. The worker reads `CONTROL_KEY` and `ENCRYPTION_KEY` from server secrets. The dashboard's `CALLBACK_KEY` must match the receiver's `CONTROL_KEY`. Instagram Unified Login additionally requires `META_APP_ID`, `META_APP_SECRET`, `META_UNIFIED_LOGIN_CONFIG_ID`, `META_REDIRECT_URI` and `DASHBOARD_ORIGIN`; see the dashboard guide.
 - [Local app](legacy/local/) contains the original standalone application with stock, payments, reporting and backup tests.
 
 Local tests use synthetic messages. Live WhatsApp and Instagram access requires merchant authorization and configuration with Meta. See the [pilot setup guide](dashboard/README.md) before enabling any imports.

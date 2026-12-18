@@ -80,16 +80,19 @@ async function receive(s,events,env){
   const key=JSON.stringify([e.source,e.account,e.id])
   if(s.inbox.some(r=>r.keys?.includes(key)))continue
   const thread=JSON.stringify([e.source,e.account,e.sender])
+  const alias=s.inboxAliases?.[thread]
   let r=s.inbox.find(x=>x.thread===thread&&!x.order&&x.stage==='Open')
   if(!r){
-   r={id:++id,channel:e.lines?'Website':e.source,source:e.source,thread,name:e.name.slice(0,80),handle:e.source+' · '+e.sender,stage:'Open',keys:[],lines:[],times:[],at:Date.now()}
+   r={id:++id,channel:e.lines?'Website':e.source,source:e.source,thread,name:(alias?.name||e.name).slice(0,80),handle:(alias?.handle||e.handle||e.source+' · '+e.sender).slice(0,160),stage:'Open',keys:[],lines:[],times:[],at:Date.now()}
   }
   added=true;r.keys.push(key)
   r.at=Date.now()
   const ts=e.ts||r.at
   const pos=r.times.findIndex(t=>t>ts)
   const index=pos<0?r.lines.length:pos
+  const directions=r.directions??=Array(r.lines.length).fill('incoming')
   r.times.splice(index,0,ts);r.lines.splice(index,0,e.line.slice(0,4096))
+  directions.splice(index,0,'incoming')
   s.inbox=[r,...s.inbox.filter(x=>x!==r)]
   if(e.lines){
    const items=e.lines.map(l=>({product:s.products.find(p=>p.sku===l.sku.toUpperCase())?.id,qty:l.qty}))

@@ -1,0 +1,68 @@
+services:
+  - type: web
+    name: onecommerce-dashboard
+    runtime: node
+    plan: starter
+    buildCommand: npm install --omit=dev && npm --prefix dashboard run build
+    startCommand: node dashboard/scripts/render.mjs
+    healthCheckPath: /healthz
+    numInstances: 1
+    envVars:
+      - key: NODE_VERSION
+        value: 24.22.1
+      - key: DATABASE_URL
+        fromDatabase:
+          name: onecommerce-postgres
+          property: connectionString
+      - key: DASHBOARD_AUTH_USER
+        sync: false
+      - key: DASHBOARD_AUTH_PASSWORD
+        sync: false
+      - key: DASHBOARD_OWNER_ID
+        sync: false
+      - key: DASHBOARD_OWNER_EMAIL
+        sync: false
+      - key: CALLBACK_KEY
+        sync: false
+      - key: RECEIVER_ORIGIN
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+
+  - type: web
+    name: onecommerce-receiver
+    runtime: node
+    plan: starter
+    buildCommand: npm install --omit=dev
+    startCommand: node receiver/scripts/render.mjs
+    healthCheckPath: /healthz
+    numInstances: 1
+    envVars:
+      - key: NODE_VERSION
+        value: 24.22.1
+      - key: DATABASE_URL
+        fromDatabase:
+          name: onecommerce-postgres
+          property: connectionString
+      - key: CONTROL_KEY
+        sync: false
+      - key: ENCRYPTION_KEY
+        generateValue: true
+      - key: META_APP_ID
+        sync: false
+      - key: META_APP_SECRET
+        sync: false
+      - key: META_UNIFIED_LOGIN_CONFIG_ID
+        sync: false
+      - key: META_REDIRECT_URI
+        sync: false
+      - key: DASHBOARD_ORIGIN
+        sync: false
+      - key: META_WEBHOOK_VERIFY_TOKEN
+        sync: false
+
+databases:
+  - name: onecommerce-postgres
+    plan: 0.5c-1g
+    databaseName: onecommerce
+    user: onecommerce

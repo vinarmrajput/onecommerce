@@ -1,8 +1,10 @@
 import {createServer} from 'node:http'
+import {mkdirSync} from 'node:fs'
 import {localDB} from './database.mjs'
 import app from '../dist/server/index.js'
 try{process.loadEnvFile('.env.local')}catch{}
-const DB=localDB()
+mkdirSync('data',{recursive:true})
+const DB=localDB('data/local.sqlite')
 const env={DB,CALLBACK_KEY:process.env.CALLBACK_KEY,RECEIVER_ORIGIN:process.env.RECEIVER_ORIGIN}
 createServer(async(req,res)=>{
  const request=new Request('http://localhost'+req.url,{method:req.method,headers:{...req.headers,'oai-authenticated-user-id':'preview'},body:['GET','HEAD'].includes(req.method)?null:req,duplex:'half'})

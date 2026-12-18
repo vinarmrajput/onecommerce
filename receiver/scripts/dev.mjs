@@ -1,12 +1,16 @@
 import {createServer} from 'node:http'
-import {readdirSync,readFileSync} from 'node:fs'
+import {readdirSync,readFileSync,mkdirSync} from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
 import gateway from '../dist/server/index.js'
 
 try{process.loadEnvFile('.env.local')}catch{}
-const db=new DatabaseSync(':memory:')
+mkdirSync('data',{recursive:true})
+const db=new DatabaseSync('data/local.sqlite')
+db.exec('CREATE TABLE IF NOT EXISTS local_migrations (name TEXT PRIMARY KEY)')
 for(const name of readdirSync('drizzle').filter(name=>name.endsWith('.sql')).sort()){
+ if(db.prepare('SELECT name FROM local_migrations WHERE name=?').get(name))continue
  for(const statement of readFileSync('drizzle/'+name,'utf8').split('--> statement-breakpoint'))db.exec(statement)
+ db.prepare('INSERT INTO local_migrations(name) VALUES (?)').run(name)
 }
 const DB={
  prepare(sql){
@@ -23,7 +27,8 @@ const env={
  META_APP_SECRET:process.env.META_APP_SECRET,
  META_UNIFIED_LOGIN_CONFIG_ID:process.env.META_UNIFIED_LOGIN_CONFIG_ID,
  META_REDIRECT_URI:process.env.META_REDIRECT_URI,
- DASHBOARD_ORIGIN:process.env.DASHBOARD_ORIGIN
+ DASHBOARD_ORIGIN:process.env.DASHBOARD_ORIGIN,
+ META_WEBHOOK_VERIFY_TOKEN:process.env.META_WEBHOOK_VERIFY_TOKEN
 }
 const port=Number(process.env.PORT||3103)
 createServer(async(req,res)=>{

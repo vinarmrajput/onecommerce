@@ -14,9 +14,9 @@ npm --prefix legacy/local test
 npm --prefix dashboard run dev
 ```
 
-Open http://127.0.0.1:3000 for the dashboard preview. It uses a test identity and temporary in-memory storage. Keep this server local. For the earlier standalone SQLite version, see [the local app instructions](legacy/local/README.md).
+Open http://127.0.0.1:3000 for the dashboard preview. It uses a test identity and local SQLite storage under `dashboard/data/local.sqlite`; the receiver uses `receiver/data/local.sqlite`. Both paths are ignored by Git and persist across local restarts. Keep these servers local. For the earlier standalone SQLite version, see [the local app instructions](legacy/local/README.md).
 
-To exercise Instagram Unified Login locally, also run `npm --prefix receiver run dev`. Configure `dashboard/.env.local` and `receiver/.env.local` from their `.env.example` files, then expose the receiver on a public HTTPS URL and register `<public URL>/instagram/oauth/callback` in Meta. The receiver database is in-memory in local development; restart it to clear test connections.
+To exercise Instagram Unified Login locally, also run `npm --prefix receiver run dev`. Configure `dashboard/.env.local` and `receiver/.env.local` from their `.env.example` files, then expose the receiver on a public HTTPS URL and register `<public URL>/instagram/oauth/callback` in Meta. Local data remains until you delete the ignored SQLite files.
 
 ## Project layout
 

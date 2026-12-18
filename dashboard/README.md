@@ -1,0 +1,36 @@
+# OneCommerce · private pilot
+
+The dashboard runs as a Sites Worker. Authentication comes from Sites. Each visitor sees only records under their stable authenticated user ID. Demo store 1 accepts sample scenarios only. New stores begin empty, use an opaque reference for routing, and require explicit import activation per channel. Existing device-only records can be exported from Settings. No automatic upload is performed.
+
+## Run checks
+
+Use Node 24. Run `node scripts/build.mjs` and `node --test test/*.mjs`. Local tests use SQLite and synthetic deliveries. The dev script is exclusively for managed preview, uses an in-memory database and supplies a test identity. It must never be deployed as a public server. Deployment output is dist/server/index.js, dist/.openai/hosting.json and dist/drizzle.
+
+## Pilot operator
+
+Only enable after obtaining merchant authorization. Keep the dashboard owner-private. The separate public receiver must authenticate signed events before relaying the raw body and selected headers to the corresponding private route. The private site needs a Sites service credential in the relay's secret store. Never put it in a URL, browser code or a customer message. Until a relay is available, outside providers cannot reach this private deployment.
+
+Configure the following values in the hosted secret manager. No test values enable live intake.
+- CHANNELS_JSON is an array of objects, each with store (opaque store reference shown under Channels), channel, account, secret, and optionally waba. Use strings. Set a unique channel and account pair. Do not reuse website signing secrets across tenants.
+- WhatsApp uses the phone number ID as account, the WABA ID as waba and the app secret. Instagram uses the professional Instagram account ID and the app secret. Subscribe to messaging events with the merchant's authorization. Use /webhooks/meta and set META_VERIFY_TOKEN. Only incoming text and supported caption or reply text are imported. Do not configure the demo store.
+- Shopify uses the exact myshopify.com domain in X-Shopify-Shop-Domain and the webhook signing secret. Subscribe to orders/create at /webhooks/shopify.
+- WooCommerce uses the exact X-WC-Webhook-Source URL with trailing slash and a unique webhook secret. Subscribe to order.created at /webhooks/woo. A WooCommerce setup ping may require separate handling at the public receiver.
+- OPENAI_API_KEY and optionally OPENAI_MODEL enable opt-in server extraction. The store owner must explicitly enable AI. The message text and catalog will be sent to OpenAI. Fallback is rules-based. Confirm processing permissions first.
+
+After configuration, enable imports under Channels, send a controlled test message and check Inbox. Pause to stop imports. To disconnect remove subscriptions and revoke credentials with the provider. New events are reviewed before inventory is deducted. No automated financial updates, customer replies, outgoing shipments or changes to provider data. Website orders are compared against INR totals and SKU mappings. Mismatches require manual review. This is a pilot with operator-assisted authorization. It does not implement production embedded signup, full order history, cross-channel identity reconciliation or external access grants.
+
+## Scale limits
+
+Each individual store is a revision-guarded snapshot (1.8 MB cap). Conflict responses require a retry. Use a durable queue and normalized event/order tables before large-volume onboarding. Track data retention obligations before storing personal information. No real customer messages are included in tests.
+
+## Isolated test callback
+
+Channels > Check connection is a separate test path. The dashboard uses its server-only CALLBACK_KEY to control the dedicated OneCommerce test receiver. Run connection check sends a signed synthetic event to that host, verifies the returned match, then ends the session. No Meta account is used. Test with Meta is for a dedicated development app and a test number or Instagram professional test account. It requires matching provider credentials and subscription to messages. A test accepts only the exact text shown and discards other messages. Do not attach this temporary callback to a production subscription. The real test needs a second authorized sender. Only the fixed test phrase is matched against the demo catalog. No business records are modified.
+
+This temporary test service does not make the dashboard or its production webhook routes public. In active business stores, visible Overview, Inbox and Channels views now check revision numbers every three seconds when imports are enabled. This is polling, not push.
+
+## Direct Cloud API connection
+
+A store owner with a dedicated WhatsApp Cloud API app can use Channels > Connect WhatsApp. The private server verifies the selected number against Meta with a one-use access token and an app secret proof. It never calls registration, migration or messaging APIs. The app secret is encrypted in the isolated receiver. Configure the unique returned URL and verification token on the dedicated app, subscribe to messages, and ensure that the app is subscribed to the correct WhatsApp account. Avoid replacing another provider's live subscription. This is an operator setup for a business-owned Cloud API app. Standard phone-app onboarding needs an eligible provider or Meta Coexistence setup.
+
+The receiver authorizes only the paired business and phone ID and validates the raw event signature. It encrypts pending message text, provider IDs and display names. Opening Overview, Inbox or Channels transfers them into the private store in batches, acknowledging only committed messages. They remain queued until synced. Each batch processes up to 20 messages starting from the oldest pending record. The receiver does not import historical conversations. Disconnecting drops the route and encrypted signing key after draining the queue. Remove the webhook subscription separately in Meta. The private store retains synced records.

@@ -2,11 +2,29 @@
 
 OneCommerce helps merchants review incoming orders and track inventory, customers, payments and expenses. The dashboard and message receiver are deployed separately. The dashboard is private. The receiver validates signed webhook deliveries.
 
-## Source transfer status
+## Run locally
 
-This checkout contains a partial recovery of the callback service in `receiver/`. The worker and two migrations were transcribed from prior source output. They still need comparison with the saved receiver commit. The dashboard, earlier local prototype and original test suites are pending transfer. Use the saved Sites revisions below as the authoritative sources.
+Use Node.js 24. The application and Node test suites use the standard library. From the repository root, run the following commands.
 
-The recovery smoke checks run with `cd receiver && npm test` on Node.js 24. They cover WhatsApp and Instagram trial message filtering. They do not exercise webhook signatures, database operations or live Meta delivery.
+```sh
+npm --prefix dashboard run build
+npm --prefix dashboard test
+npm --prefix receiver test
+npm --prefix legacy/local test
+npm --prefix dashboard run dev
+```
+
+Open http://127.0.0.1:3000 for the dashboard preview. It uses a test identity and temporary in-memory storage. Keep this server local. For the earlier standalone SQLite version, see [the local app instructions](legacy/local/README.md).
+
+## Project layout
+
+- [Dashboard](dashboard/README.md) contains the web interface, order extraction, channel integrations, worker, database migration, deployment bundle and tests. Edit `web/` and `worker/`, then rebuild `dist/`.
+- [Receiver](receiver/) contains the standalone callback worker at `dist/server/index.js`, the original verification tests and two migrations. Apply the migrations in filename order to a separate database. The worker reads `CONTROL_KEY` and `ENCRYPTION_KEY` from server secrets. The dashboard's `CALLBACK_KEY` must match the receiver's `CONTROL_KEY`.
+- [Local app](legacy/local/) contains the original standalone application with stock, payments, reporting and backup tests.
+
+Local tests use synthetic messages. Live WhatsApp and Instagram access requires merchant authorization and configuration with Meta. See the [pilot setup guide](dashboard/README.md) before enabling any imports.
+
+## Imported Sites snapshots
 
 | Component | Sites version | Source commit |
 | --- | ---: | --- |

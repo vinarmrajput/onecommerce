@@ -4,7 +4,7 @@ The dashboard runs as a Sites Worker. Authentication comes from Sites. Each visi
 
 ## Run checks
 
-Use Node 24. Run `node scripts/build.mjs` and `node --test test/*.mjs`. Local tests use SQLite and synthetic deliveries. The dev script is exclusively for managed preview, uses an in-memory database and supplies a test identity. It must never be deployed as a public server. Deployment output is dist/server/index.js, dist/.openai/hosting.json and dist/drizzle.
+Use Node 24. Run `node scripts/build.mjs` and `node --test test/*.mjs`. Local tests use in-memory SQLite and synthetic deliveries. The dev script supplies a test identity and persists its local preview data in the ignored `data/local.sqlite` file. It must never be deployed as a public server. Deployment output is dist/server/index.js, dist/.openai/hosting.json and dist/drizzle.
 
 ## Pilot operator
 
@@ -40,6 +40,16 @@ Set these server-side values on the receiver: `META_APP_ID`, `META_APP_SECRET`, 
 The redirect must be public HTTPS, even when the dashboard is local. For local testing, tunnel the receiver (not the private dashboard), register that receiver callback in Meta, and set `DASHBOARD_ORIGIN=http://127.0.0.1:3000`. This first slice only syncs connected account identity. DMs, Reels, comments, outgoing replies, and webhook subscription management remain separate later slices.
 
 A disconnect removes that account's encrypted connection record after its last linked account is removed. It does not revoke the organizer's Meta consent or affect another selected Instagram account.
+
+## Instagram inbox sync
+
+New text DMs are delivered to the public receiver at `/instagram/webhook`, encrypted while queued, and synced into the organizer's existing Inbox when the dashboard opens or refreshes. Configure the endpoint and the same `META_WEBHOOK_VERIFY_TOKEN` in Meta Webhooks, subscribe to the Instagram `messages` field, and keep `META_APP_SECRET` configured so signed deliveries are accepted. The receiver ignores echoes, deleted events, unsupported attachments, and unlinked accounts; it acknowledges a queued message only after the private store has committed it.
+
+The Inbox uses the sender's Instagram username when Meta permits the message lookup; Meta does not provide a sender's real display name in a DM webhook. If lookup is unavailable, the UI labels the thread with a scoped Instagram sender ID rather than presenting an invented name.
+
+An organizer can use **Set customer name** on an Instagram thread to save a human-readable name and optional handle against that stable scoped sender ID. This local mapping is reused for future messages from the same sender.
+
+This is a real-time inbox, not a full historic DM importer. Meta conversation history has separate access requirements and only supports the 20 most recent messages per conversation. Add historic import only after validating the organizer account's token/permissions and linked-Page requirements.
 
 A store owner with a dedicated WhatsApp Cloud API app can use Channels > Connect WhatsApp. The private server verifies the selected number against Meta with a one-use access token and an app secret proof. It never calls registration, migration or messaging APIs. The app secret is encrypted in the isolated receiver. Configure the unique returned URL and verification token on the dedicated app, subscribe to messages, and ensure that the app is subscribed to the correct WhatsApp account. Avoid replacing another provider's live subscription. This is an operator setup for a business-owned Cloud API app. Standard phone-app onboarding needs an eligible provider or Meta Coexistence setup.
 

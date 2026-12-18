@@ -31,12 +31,17 @@ async function instagramLink(req,env,id){
   fail(typeof data.account==='string'&&/^\d{5,30}$/.test(data.account),'Refresh the Instagram connection first.')
   await instagramRelay(env,rec,'disconnect',{account:data.account})
  }else fail(data.action==='sync'||data.action==='info','Unknown Instagram action.')
- const result=await instagramRelay(env,rec,'list')
+ const result=await instagramRelay(env,rec,data.action==='sync'?'read':'list')
  const profiles=instagramProfiles(result.accounts)
+ const batch=result.batch||[]
+ const added=batch.length&&await receive(s,batch.map(item=>item.message),env)
  if(JSON.stringify(s.instagram||[])!==JSON.stringify(profiles)||Boolean(s.enabled?.Instagram)!==Boolean(profiles.length)){
   s.instagram=profiles
   ;(s.enabled??={}).Instagram=profiles.length>0
   await commit(env.DB,rec,s)
  }
+ else if(added)await commit(env.DB,rec,s)
+ // The receiver deletes only after the private store commits. Provider IDs dedupe replays.
+ if(batch.length)await instagramRelay(env,rec,'ack',{ack:batch.map(item=>item.seq)})
  return json({accounts:profiles,connected:profiles.length>0,revision:rec.revision})
 }

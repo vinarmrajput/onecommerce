@@ -8,6 +8,7 @@ const key=n=>randomBytes(n).toString('hex')
 const db=new DatabaseSync(':memory:')
 db.exec(readFileSync('./drizzle/0000_trials.sql','utf8'))
 db.exec(readFileSync('./drizzle/0002_instagram_oauth.sql','utf8'))
+db.exec(readFileSync('./drizzle/0003_instagram_inbox.sql','utf8'))
 const env={CONTROL_KEY:key(32),ENCRYPTION_KEY:key(32),DB:{prepare(sql){
  const s=db.prepare(sql);return {bind(...a){return {first:()=>s.get(...a),all:()=>({results:s.all(...a)}),run:()=>s.run(...a)}}}
 }}}
@@ -63,4 +64,21 @@ test('Instagram OAuth stores an encrypted grant and returns only public profile 
  assert.notEqual(db.prepare('SELECT encrypted FROM instagram_grants').get().encrypted,'never-return-this-token')
  assert.equal((await control({command:'disconnect',account:'123456789'})).status,200)
  assert.deepEqual((await (await control({command:'list'})).json()).accounts,[])
+})
+test('Instagram webhook queues signed incoming texts for the linked organizer store',async()=>{
+ const tenant='ig-'+key(32),account='987654321'
+ db.prepare('INSERT INTO instagram_grants(id,tenant,encrypted,created) VALUES (?,?,?,?)').run('grant-'+account,tenant,'placeholder',Date.now())
+ db.prepare('INSERT INTO instagram_accounts(account,tenant,grant_id,name,username,connected) VALUES (?,?,?,?,?,?)').run(account,tenant,'grant-'+account,'Trail Club','trailclub',Date.now())
+ const liveEnv={...env,META_APP_SECRET:secret,META_WEBHOOK_VERIFY_TOKEN:'verify-me'}
+ assert.equal(await (await gateway.fetch(new Request('https://example.invalid/instagram/webhook?hub.mode=subscribe&hub.challenge=123&hub.verify_token=verify-me'),liveEnv)).text(),'123')
+ const body=JSON.stringify({object:'instagram',entry:[{id:account,messaging:[{sender:{id:'customer-1'},recipient:{id:account},timestamp:Date.now(),message:{mid:'ig-message-1',text:'Do you have seats left?'}}]}]})
+ const signature=createHmac('sha256',secret).update(body).digest('hex')
+ assert.equal((await gateway.fetch(new Request('https://example.invalid/instagram/webhook',{method:'POST',headers:{'x-hub-signature-256':'sha256='+signature},body}),liveEnv)).status,200)
+ const control=body=>gateway.fetch(new Request('https://example.invalid/instagram-control',{method:'POST',headers:{Authorization:'Bearer '+env.CONTROL_KEY,'Content-Type':'application/json'},body:JSON.stringify({tenant,...body})}),liveEnv)
+ const received=await (await control({command:'read'})).json()
+ assert.equal(received.batch.length,1)
+ assert.equal(received.batch[0].message.line,'Do you have seats left?')
+ assert.match(received.batch[0].message.name,/Instagram user/)
+ await control({command:'ack',ack:[received.batch[0].seq]})
+ assert.equal((await (await control({command:'read'})).json()).batch.length,0)
 })

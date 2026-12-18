@@ -64,7 +64,7 @@ async function instagramExchange(config,code){
 }
 async function instagramManage(request,env){
  if(request.method!=='POST'||!env.CONTROL_KEY||request.headers.get('authorization')!=='Bearer '+env.CONTROL_KEY)return reply(403)
- const {command,tenant,account}=await request.json()
+ const {command,tenant,account,ack}=await request.json()
  if(typeof tenant!=='string'||!/^ig-[a-f0-9]{64}$/.test(tenant))return reply(400)
  const q=(sql,...args)=>env.DB.prepare(sql).bind(...args)
  if(command==='start'){
@@ -80,9 +80,64 @@ async function instagramManage(request,env){
   await q('DELETE FROM instagram_accounts WHERE account=? AND tenant=?',account,tenant).run()
   await q('DELETE FROM instagram_grants WHERE id=? AND NOT EXISTS(SELECT 1 FROM instagram_accounts WHERE grant_id=?)',current.grant_id,current.grant_id).run()
  }
- if(!['list','disconnect'].includes(command))return reply(400)
+ if(command==='ack'){
+  if(!Array.isArray(ack)||!ack.length||ack.length>20||!ack.every(Number.isSafeInteger))return reply(400)
+  await q('DELETE FROM instagram_incoming WHERE tenant=? AND seq IN ('+ack.map(()=>'?').join(',')+')',tenant,...ack).run()
+  return asJSON({ok:true})
+ }
+ if(!['list','disconnect','read'].includes(command))return reply(400)
  const rows=await q('SELECT account,name,username,profile_picture_url,connected FROM instagram_accounts WHERE tenant=? ORDER BY connected DESC',tenant).all()
- return asJSON({accounts:rows.results.map(row=>({id:row.account,name:row.name,username:row.username,profilePictureUrl:row.profile_picture_url,connected:row.connected}))})
+ const result={accounts:rows.results.map(row=>({id:row.account,name:row.name,username:row.username,profilePictureUrl:row.profile_picture_url,connected:row.connected}))}
+ if(command==='read'){
+  const queued=await q('SELECT seq,account,dedupe,ciphertext FROM instagram_incoming WHERE tenant=? ORDER BY seq LIMIT 20',tenant).all()
+  result.batch=await Promise.all(queued.results.map(async row=>({seq:row.seq,message:JSON.parse(await secure(env,'igmsg:'+row.account+':'+row.dedupe,null,row.ciphertext))})))
+ }
+ return asJSON(result)
+}
+async function instagramSenderName(env,account,messageId){
+ try{
+  const row=await env.DB.prepare('SELECT grants.id,grants.encrypted FROM instagram_accounts accounts JOIN instagram_grants grants ON grants.id=accounts.grant_id WHERE accounts.account=?').bind(account).first()
+  if(!row)return null
+  const token=await secure(env,'ig:'+row.id,null,row.encrypted)
+  const message=await instagramFetch(messageId+'?fields=from',token)
+  const username=message?.from?.username
+  return typeof username==='string'&&username.trim()?username.trim().slice(0,160):null
+ }catch{return null}
+}
+async function instagramInbound(req,url,env){
+ const verify=env.META_WEBHOOK_VERIFY_TOKEN
+ if(!verify||!env.META_APP_SECRET)return reply(503)
+ if(req.method==='GET'){
+  const challenge=url.searchParams.get('hub.challenge')
+  if(url.searchParams.get('hub.mode')!=='subscribe'||!challenge||challenge.length>80||url.searchParams.get('hub.verify_token')!==verify)return reply(403)
+  return reply(200,challenge)
+ }
+ const signature=req.headers.get('x-hub-signature-256')
+ if(req.method!=='POST'||!/^sha256=[a-f0-9]{64}$/i.test(signature||''))return reply(401)
+ if(Number(req.headers.get('content-length'))>524288)return reply(413)
+ const raw=await req.text()
+ if(raw.length>524288||!await mac(env.META_APP_SECRET,raw,signature.slice(7)))return reply(401)
+ const q=(sql,...args)=>env.DB.prepare(sql).bind(...args)
+ const payload=JSON.parse(raw),writes=[]
+ for(const envelope of Array.isArray(payload)?payload:[payload]){
+  if(envelope?.object!=='instagram')continue
+  for(const entry of envelope.entry||[]){
+   if(!/^\d{5,30}$/.test(String(entry?.id)))continue
+   const linked=await q('SELECT tenant FROM instagram_accounts WHERE account=?',String(entry.id)).first()
+   if(!linked)continue
+   for(const event of entry.messaging||[]){
+    const message=event?.message,text=message?.text
+    if(!message?.mid||typeof text!=='string'||!text.trim()||message.is_echo||message.is_deleted||!event.sender?.id||event.sender.id===entry.id||event.recipient?.id!==entry.id)continue
+    const account=String(entry.id),sender=String(event.sender.id),username=await instagramSenderName(env,account,String(message.mid))
+    const record={source:'Instagram',account,sender,name:username?'@'+username:'Instagram user '+sender.slice(-6),handle:username?'@'+username:'Instagram ID · '+sender,id:String(message.mid),ts:Number(event.timestamp)||Date.now(),line:text.slice(0,4096)}
+    const dedupe=await mac(env.CONTROL_KEY,record.account+':'+record.id)
+    const ciphertext=await secure(env,'igmsg:'+record.account+':'+dedupe,JSON.stringify(record))
+    writes.push(q('INSERT OR IGNORE INTO instagram_incoming(tenant,account,dedupe,ciphertext) VALUES (?,?,?,?)',linked.tenant,record.account,dedupe,ciphertext))
+   }
+  }
+ }
+ for(const write of writes)await write.run()
+ return reply(200,'EVENT_RECEIVED')
 }
 async function instagramCallback(request,env){
  const url=new URL(request.url),state=url.searchParams.get('state'),code=url.searchParams.get('code')
@@ -149,6 +204,7 @@ export default {async fetch(req,env){
   if(url.pathname==='/live-control')return await waManage(req,env)
   if(url.pathname==='/instagram-control')return await instagramManage(req,env)
   if(url.pathname==='/instagram/oauth/callback')return await instagramCallback(req,env)
+  if(url.pathname==='/instagram/webhook')return await instagramInbound(req,url,env)
   const live=url.pathname.match(/^\/whatsapp\/([0-9a-f]{32})$/)
   if(live)return await waInbound(req,url,live[1],env)
   if(url.pathname==='/control')return await control(req,env)

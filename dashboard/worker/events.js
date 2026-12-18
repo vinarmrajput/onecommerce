@@ -80,9 +80,10 @@ async function receive(s,events,env){
   const key=JSON.stringify([e.source,e.account,e.id])
   if(s.inbox.some(r=>r.keys?.includes(key)))continue
   const thread=JSON.stringify([e.source,e.account,e.sender])
+  const alias=s.inboxAliases?.[thread]
   let r=s.inbox.find(x=>x.thread===thread&&!x.order&&x.stage==='Open')
   if(!r){
-   r={id:++id,channel:e.lines?'Website':e.source,source:e.source,thread,name:e.name.slice(0,80),handle:e.source+' · '+e.sender,stage:'Open',keys:[],lines:[],times:[],at:Date.now()}
+   r={id:++id,channel:e.lines?'Website':e.source,source:e.source,thread,name:(alias?.name||e.name).slice(0,80),handle:(alias?.handle||e.handle||e.source+' · '+e.sender).slice(0,160),stage:'Open',keys:[],lines:[],times:[],at:Date.now()}
   }
   added=true;r.keys.push(key)
   r.at=Date.now()

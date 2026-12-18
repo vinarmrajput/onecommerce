@@ -62,7 +62,7 @@ async function serveStore(req,env,id){
     fail(s.demo&&providers.includes(data.channel),'Use the demo store for tests.')
     const events=fixture(data.channel,data.scenario)
     await receive(s,events,env)
-   }else if(['sample','dismiss','reply','approve'].includes(action))handleInbox(s,action,data)
+   }else if(['sample','dismiss','reply','approve','alias'].includes(action))handleInbox(s,action,data)
    else{
     change(s,action,data)
     if(action==='order'&&data.ticket){

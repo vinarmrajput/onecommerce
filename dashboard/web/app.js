@@ -364,6 +364,10 @@ async function act(value){
  case 'reply':ticket=+n;return save('reply',{id:+n},'Address matched to this draft')
  case 'dismiss':return save('dismiss',{id:+n},'Conversation updated')
  case 'approve':ticket=+n;return save('approve',{id:+n},'Order created and stock updated',()=>orderDetails(s.orders[0].id))
+ case 'alias':{
+  const r=find(s.inbox,n)
+  return show('Set customer name',input('Customer name','name',r.name,'text','required autofocus')+input('Instagram handle (optional)','handle',r.handle,'text','placeholder="@username"'),'Save name',d=>save('alias',{id:+n,name:d.name,handle:d.handle},'Customer name saved',()=>{ticket=+n;render()}))
+ }
  case 'editTicket':{
    const r=find(s.inbox,n),d=readTicket(s,r)
    return newOrder(r.thread?null:s.customers.find(c=>c.name===r.name)?.id,{ticket:r.id,name:r.name,channel:r.channel,text:d.text,items:d.items,method:d.method,address:d.address,missing:[]})
@@ -538,7 +542,8 @@ function conversation(r){
  <div class="draftheading">${icon('Sparkles',19)}<h2>Order draft</h2><span class="tag ${d.status.split(' ')[0]}">${d.status}</span></div>
  ${lineItems}
  ${row('Delivery',esc(d.address)||'Awaiting address')}${row('Payment',esc(d.method)+' · Unpaid')}<hr>${row('Order total',money(d.total))}`
- const controls=r.order?button('order:'+r.order,'View order','ShoppingBag','primary'):saved?button('dismiss:'+r.id,'Reopen','Undo2'):((d.status==='Ready'?button('approve:'+r.id,'Confirm order','Check','primary'):s.demo&&!r.analysis&&d.status==='Needs address'?button('reply:'+r.id,'Simulate address reply','Reply','primary'):'')+(service?'':button('editTicket:'+r.id,d.status==='Enquiry'?'Create draft':'Edit draft','Pencil'))+button('dismiss:'+r.id,'Dismiss','','link'))
+ const rename=r.thread?button('alias:'+r.id,'Set customer name','UserRoundPen','link'):''
+ const controls=r.order?button('order:'+r.order,'View order','ShoppingBag','primary')+rename:saved?button('dismiss:'+r.id,'Reopen','Undo2')+rename:((d.status==='Ready'?button('approve:'+r.id,'Confirm order','Check','primary'):s.demo&&!r.analysis&&d.status==='Needs address'?button('reply:'+r.id,'Simulate address reply','Reply','primary'):'')+(service?'':button('editTicket:'+r.id,d.status==='Enquiry'?'Create draft':'Edit draft','Pencil'))+rename+button('dismiss:'+r.id,'Dismiss','','link'))
  return customer+msgs+'<div class="draft">'+(r.analysis?'<p class="origin">'+esc(r.analysis.engine)+(d.status==='Review'?' · Verify products, quantities and totals':'')+'</p>':'')+inner+'<div class="actions">'+controls+'</div></div>'
 }
 

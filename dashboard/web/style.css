@@ -58,6 +58,8 @@ main{padding:26px var(--pad) 44px;max-width:1750px;margin:auto}
 .btn.primary{background:var(--accent);border-color:#454bdc;color:#fff;box-shadow:0 2px 3px #484cda21;min-height:39px}
 .primary:hover{background:#4148cf}
 .btn:disabled{opacity:.6;cursor:wait}
+.loader{display:inline-block;width:15px;height:15px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:loader-spin .7s linear infinite;flex:none}
+@keyframes loader-spin{to{transform:rotate(360deg)}}
 .btn.link,.btn.ghost{border:0;box-shadow:none;min-height:30px;padding:0;color:var(--accent);background:transparent;font-weight:550}
 .btn.ghost{color:var(--gray);width:30px;margin-right:-7px}
 .btn.link:hover,.btn.ghost:hover{color:#2e329d}

@@ -19,6 +19,13 @@ function toast(msg){
  $('#toast').textContent=msg;$('#toast').classList.add('visible')
  clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),3500)
 }
+function loading(el,label){
+ if(!el)return()=>{}
+ const html=el.innerHTML
+ el.disabled=true;el.classList.add('loading');el.setAttribute('aria-busy','true')
+ el.innerHTML='<span class="loader" aria-hidden="true"></span>'+label
+ return()=>{if(!el.isConnected)return;el.disabled=false;el.classList.remove('loading');el.removeAttribute('aria-busy');el.innerHTML=html}
+}
 async function request(config,storeId){
  const data=await storeRequest(storeId||id||1,config)
  applyState(data)
@@ -691,6 +698,7 @@ async function manageInstagram(action,fields={}){
  if(busy)return
  busy=true
  const current=id
+ const stopLoading=loading(modal.querySelector('button[type="submit"]')||document.querySelector('[data-act="igConnect"]'),action==='start'?'Connecting…':'Working…')
  try{
   if(action==='start'){
    const result=await instagramRequest(action,fields,current)
@@ -706,7 +714,7 @@ async function manageInstagram(action,fields={}){
   if(action==='disconnect')toast('Instagram account disconnected')
  }catch(error){
   show('Instagram connection','<p>'+esc(error.message)+'</p>'+button('igSetup','Back to Instagram','Cable','primary'))
- }finally{busy=false}
+ }finally{busy=false;stopLoading()}
 }
 async function igSync(){
  try{await instagramRequest('sync');await load(id)}catch(error){if(error instanceof Error)toast(error.message)}
@@ -716,6 +724,7 @@ async function sendInstagram(ticketId){
  const r=find(s.inbox,ticketId),field=document.querySelector('#instagram-reply-'+ticketId),text=field?.value.trim()||''
  if(!text)return toast('Write a message first.')
  busy=true
+ const stopLoading=loading(document.querySelector('[data-act="sendInstagram:'+ticketId+'"]'),'Sending…')
  if(field)field.disabled=true
  try{
   await instagramRequest('send',{ticket:ticketId,text,revision},id)
@@ -723,5 +732,5 @@ async function sendInstagram(ticketId){
   ticket=ticketId
   render()
   toast('Instagram message sent')
- }catch(error){toast(error.message)}finally{busy=false}
+ }catch(error){toast(error.message)}finally{busy=false;if(field?.isConnected)field.disabled=false;stopLoading()}
 }

@@ -1,0 +1,27 @@
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+*.pem
+*.key
+*.p12
+**/secrets/
+**/.wrangler/
+
+# Local and customer data
+*.sqlite*
+*.db
+*.db-*
+**/data/
+**/backups/
+**/exports/
+*.log
+
+# Development tools
+node_modules/
+coverage/
+.DS_Store
+.cache/

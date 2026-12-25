@@ -39,7 +39,7 @@ Set these server-side values on the receiver: `META_APP_ID`, `META_APP_SECRET`, 
 
 The redirect must be public HTTPS, even when the dashboard is local. For local testing, tunnel the receiver (not the private dashboard), register that receiver callback in Meta, and set `DASHBOARD_ORIGIN=http://127.0.0.1:3000`. The OAuth configuration must include `instagram_manage_messages` as well as the basic Instagram permission needed to discover assigned accounts. Reauthorize the account after changing the configuration. For production customers outside the app roles, Meta may require Advanced Access and App Review.
 
-A disconnect removes that account's encrypted connection record after its last linked account is removed. It does not revoke the organizer's Meta consent or affect another selected Instagram account.
+A disconnect removes that account's encrypted connection record after its last linked account is removed. Existing inbox threads and saved name aliases remain as historical records, and reconnecting does not automatically import old Meta history. It does not revoke the organizer's Meta consent or affect another selected Instagram account or another channel.
 
 ## Instagram inbox sync
 

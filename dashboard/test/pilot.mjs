@@ -141,6 +141,33 @@ test('Meta compatibility: scoped IDs, contact lookup, wrapped Instagram entries,
  assert.equal(after.store.inbox[0].source,'Instagram')
  assert.deepEqual(after.store.inbox[0].lines,['Price?'])
 })
+test('Disconnecting Instagram preserves historical inbox threads',async()=>{
+ const row=env.DB.prepare('SELECT * FROM stores WHERE owner=? AND id=?').bind('one',2).first()
+ const store=JSON.parse(row.body),removedThread=JSON.stringify(['Instagram','11111','customer-1']),keptThread=JSON.stringify(['Instagram','22222','customer-2'])
+ store.instagram=[{id:'11111',name:'First account',username:'first'},{id:'22222',name:'Second account',username:'second'}]
+ store.enabled.Instagram=true
+ store.inbox.push(
+  {id:9001,name:'First customer',handle:'Instagram ID · customer-1',channel:'Instagram',source:'Instagram',thread:removedThread,lines:['Remove me'],times:[Date.now()],directions:['incoming'],keys:[],stage:'Open',at:Date.now()},
+  {id:9002,name:'Second customer',handle:'Instagram ID · customer-2',channel:'Instagram',source:'Instagram',thread:keptThread,lines:['Keep me'],times:[Date.now()],directions:['incoming'],keys:[],stage:'Open',at:Date.now()}
+ )
+ ;(store.inboxAliases??={})[removedThread]={name:'Old alias'}
+ env.DB.prepare('UPDATE stores SET body=?,revision=revision+1 WHERE owner=? AND id=?').bind(JSON.stringify(store),'one',2).run()
+ env.CALLBACK_KEY='disconnect-test-key';env.RECEIVER_ORIGIN='https://receiver.invalid'
+ const original=globalThis.fetch,commands=[]
+ globalThis.fetch=async(url,options)=>{
+  const body=JSON.parse(options.body);commands.push(body)
+  return Response.json(body.command==='disconnect'?{}:{accounts:[{id:'22222',name:'Second account',username:'second',connected:Date.now()}]})
+ }
+ try{
+  const result=await request('/api/instagram/2',{'oai-authenticated-user-id':'one','x-onecommerce':'instagram','content-type':'application/json'},JSON.stringify({action:'disconnect',account:'11111'}))
+  assert.equal(result.accounts.length,1)
+  assert.deepEqual(commands.map(command=>command.command),['disconnect','list'])
+  const after=await api('one',2)
+  assert.equal(after.store.inbox.some(ticket=>ticket.thread===removedThread),true)
+  assert.equal(after.store.inbox.some(ticket=>ticket.thread===keptThread),true)
+  assert.deepEqual(after.store.inboxAliases?.[removedThread],{name:'Old alias'})
+ }finally{globalThis.fetch=original}
+})
 test('Lightweight change checks are tenant scoped. Test control requires a signed-in owner.',async()=>{
  const store=await api('one',2)
  const path='/api/stores/2?revision='+store.revision

@@ -19,6 +19,183 @@ async function secure(env,id,secret,envelope){
 }
 const phrase=id=>'OC-'+id.slice(0,8).toUpperCase()+' 2 Indigo block print kurta M, COD'
 const token=(env,id)=>mac(env.CONTROL_KEY,'verify:'+id)
+const instagramGraphVersion='v27.0'
+const instagramStateLifetime=10*60*1000
+const receiverError='Instagram could not be connected. Return to OneCommerce and try again.'
+function instagramConfig(env){
+ if(!env.META_APP_ID||!env.META_APP_SECRET||!env.META_UNIFIED_LOGIN_CONFIG_ID||!env.META_REDIRECT_URI||!env.DASHBOARD_ORIGIN)throw Object.assign(Error('Instagram login is not configured.'),{status:502})
+ return {appId:env.META_APP_ID,appSecret:env.META_APP_SECRET,configId:env.META_UNIFIED_LOGIN_CONFIG_ID,redirectUri:env.META_REDIRECT_URI,dashboardOrigin:env.DASHBOARD_ORIGIN.replace(/\/$/,'')}
+}
+function instagramRedirect(env,result){
+ const url=new URL(instagramConfig(env).dashboardOrigin)
+ if(url.protocol!=='https:'&&url.hostname!=='127.0.0.1'&&url.hostname!=='localhost')throw Object.assign(Error('Instagram dashboard origin is invalid.'),{status:502})
+ url.searchParams.set('instagram',result)
+ url.hash='channels'
+ return url.toString()
+}
+function instagramAuthorize(config,state){
+ const url=new URL('https://www.facebook.com/dialog/oauth')
+ url.searchParams.set('locale','en_US')
+ url.searchParams.set('client_id',config.appId)
+ url.searchParams.set('config_id',config.configId)
+ url.searchParams.set('redirect_uri',config.redirectUri)
+ url.searchParams.set('response_type','code')
+ url.searchParams.set('display','popup')
+ url.searchParams.set('prompt','login')
+ url.searchParams.set('state',state)
+ return url.toString()
+}
+async function instagramFetch(path,accessToken){
+ const url=new URL('https://graph.facebook.com/'+instagramGraphVersion+'/'+path)
+ const response=await fetch(url,{headers:{Authorization:'Bearer '+accessToken},redirect:'error',signal:AbortSignal.timeout(12000)})
+ if(!response.ok)throw Object.assign(Error('Meta could not read the Instagram account.'),{status:502})
+ return response.json()
+}
+async function instagramExchange(config,code){
+ const url=new URL('https://graph.facebook.com/'+instagramGraphVersion+'/oauth/access_token')
+ url.searchParams.set('client_id',config.appId)
+ url.searchParams.set('client_secret',config.appSecret)
+ url.searchParams.set('redirect_uri',config.redirectUri)
+ url.searchParams.set('code',code)
+ const response=await fetch(url,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)})
+ if(!response.ok)throw Object.assign(Error('Meta did not authorize this Instagram account.'),{status:502})
+ const body=await response.json()
+ if(typeof body.access_token!=='string'||!body.access_token)return Object.assign(Error('Meta did not return an Instagram access token.'),{status:502})
+ return body.access_token
+}
+async function instagramSend(env,tenant,account,recipient,text){
+ const q=(sql,...args)=>env.DB.prepare(sql).bind(...args)
+ if(typeof account!=='string'||!/^[0-9]{5,30}$/.test(account))return reply(400)
+ if(typeof recipient!=='string'||!/^[0-9A-Za-z_.:-]{1,160}$/.test(recipient))return reply(400)
+ if(typeof text!=='string'||!text.trim()||new TextEncoder().encode(text.trim()).length>1000)return reply(400)
+ const grant=await q('SELECT grants.id,grants.encrypted FROM instagram_accounts accounts JOIN instagram_grants grants ON grants.id=accounts.grant_id WHERE accounts.account=? AND accounts.tenant=?',account,tenant).first()
+ if(!grant)return reply(404)
+ const token=await secure(env,'ig:'+grant.id,null,grant.encrypted)
+ const url=new URL('https://graph.facebook.com/'+instagramGraphVersion+'/'+account+'/messages')
+ let response
+ try{
+  response=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({recipient:{id:recipient},message:{text:text.trim()}}),redirect:'error',signal:AbortSignal.timeout(12000)})
+ }catch{return reply(502)}
+ let body={}
+ try{body=await response.json()}catch{}
+ if(!response.ok){
+  const message=body?.error?.message
+  return asJSON({error:typeof message==='string'?message:'Instagram could not send this message.'},502)
+ }
+ if(typeof body.message_id!=='string')return asJSON({error:'Instagram did not confirm the message.'},502)
+ return asJSON({sent:true,messageId:body.message_id,recipientId:body.recipient_id||recipient})
+}
+async function instagramManage(request,env){
+ if(request.method!=='POST'||!env.CONTROL_KEY||request.headers.get('authorization')!=='Bearer '+env.CONTROL_KEY)return reply(403)
+ const {command,tenant,account,ack,recipient,text}=await request.json()
+ if(typeof tenant!=='string'||!/^ig-[a-f0-9]{64}$/.test(tenant))return reply(400)
+ const q=(sql,...args)=>env.DB.prepare(sql).bind(...args)
+ if(command==='delete'){
+  await q('DELETE FROM instagram_incoming WHERE tenant=?',tenant).run()
+  await q('DELETE FROM instagram_oauth_attempts WHERE tenant=?',tenant).run()
+  await q('DELETE FROM instagram_grants WHERE tenant=?',tenant).run()
+  return asJSON({deleted:true})
+ }
+ if(command==='send')return instagramSend(env,tenant,account,recipient,text)
+ if(command==='start'){
+  const state=uuid(),config=instagramConfig(env)
+  await q('DELETE FROM instagram_oauth_attempts WHERE expires<=?',Date.now()).run()
+  await q('INSERT INTO instagram_oauth_attempts(state,tenant,expires) VALUES (?,?,?)',state,tenant,Date.now()+instagramStateLifetime).run()
+  return asJSON({authorizeUrl:instagramAuthorize(config,state)})
+ }
+ if(command==='disconnect'){
+  if(typeof account!=='string'||!/^\d{5,30}$/.test(account))return reply(400)
+  const current=await q('SELECT grant_id FROM instagram_accounts WHERE account=? AND tenant=?',account,tenant).first()
+  if(!current)return asJSON({accounts:[]})
+  await q('DELETE FROM instagram_accounts WHERE account=? AND tenant=?',account,tenant).run()
+  await q('DELETE FROM instagram_grants WHERE id=? AND NOT EXISTS(SELECT 1 FROM instagram_accounts WHERE grant_id=?)',current.grant_id,current.grant_id).run()
+ }
+ if(command==='ack'){
+  if(!Array.isArray(ack)||!ack.length||ack.length>20||!ack.every(Number.isSafeInteger))return reply(400)
+  await q('DELETE FROM instagram_incoming WHERE tenant=? AND seq IN ('+ack.map(()=>'?').join(',')+')',tenant,...ack).run()
+  return asJSON({ok:true})
+ }
+ if(!['list','disconnect','read'].includes(command))return reply(400)
+ const rows=await q('SELECT account,name,username,profile_picture_url,connected FROM instagram_accounts WHERE tenant=? ORDER BY connected DESC',tenant).all()
+ const result={accounts:rows.results.map(row=>({id:row.account,name:row.name,username:row.username,profilePictureUrl:row.profile_picture_url,connected:row.connected}))}
+ if(command==='read'){
+  const queued=await q('SELECT seq,account,dedupe,ciphertext FROM instagram_incoming WHERE tenant=? ORDER BY seq LIMIT 20',tenant).all()
+  result.batch=await Promise.all(queued.results.map(async row=>({seq:row.seq,message:JSON.parse(await secure(env,'igmsg:'+row.account+':'+row.dedupe,null,row.ciphertext))})))
+ }
+ return asJSON(result)
+}
+async function instagramSenderName(env,account,messageId){
+ try{
+  const row=await env.DB.prepare('SELECT grants.id,grants.encrypted FROM instagram_accounts accounts JOIN instagram_grants grants ON grants.id=accounts.grant_id WHERE accounts.account=?').bind(account).first()
+  if(!row)return null
+  const token=await secure(env,'ig:'+row.id,null,row.encrypted)
+  const message=await instagramFetch(messageId+'?fields=from',token)
+  const username=message?.from?.username
+  return typeof username==='string'&&username.trim()?username.trim().slice(0,160):null
+ }catch{return null}
+}
+async function instagramInbound(req,url,env){
+ const verify=env.META_WEBHOOK_VERIFY_TOKEN
+ if(!verify||!env.META_APP_SECRET)return reply(503)
+ if(req.method==='GET'){
+  const challenge=url.searchParams.get('hub.challenge')
+  if(url.searchParams.get('hub.mode')!=='subscribe'||!challenge||challenge.length>80||url.searchParams.get('hub.verify_token')!==verify)return reply(403)
+  return reply(200,challenge)
+ }
+ const signature=req.headers.get('x-hub-signature-256')
+ if(req.method!=='POST'||!/^sha256=[a-f0-9]{64}$/i.test(signature||''))return reply(401)
+ if(Number(req.headers.get('content-length'))>524288)return reply(413)
+ const raw=await req.text()
+ if(raw.length>524288||!await mac(env.META_APP_SECRET,raw,signature.slice(7)))return reply(401)
+ const q=(sql,...args)=>env.DB.prepare(sql).bind(...args)
+ const payload=JSON.parse(raw),writes=[]
+ for(const envelope of Array.isArray(payload)?payload:[payload]){
+  if(envelope?.object!=='instagram')continue
+  for(const entry of envelope.entry||[]){
+   if(!/^\d{5,30}$/.test(String(entry?.id)))continue
+   const linked=await q('SELECT tenant FROM instagram_accounts WHERE account=?',String(entry.id)).first()
+   if(!linked)continue
+   for(const event of entry.messaging||[]){
+    const message=event?.message,text=message?.text
+    if(!message?.mid||typeof text!=='string'||!text.trim()||message.is_echo||message.is_deleted||!event.sender?.id||event.sender.id===entry.id||event.recipient?.id!==entry.id)continue
+    const account=String(entry.id),sender=String(event.sender.id),username=await instagramSenderName(env,account,String(message.mid))
+    const record={source:'Instagram',account,sender,name:username?'@'+username:'Instagram user '+sender.slice(-6),handle:username?'@'+username:'Instagram ID · '+sender,id:String(message.mid),ts:Number(event.timestamp)||Date.now(),line:text.slice(0,4096)}
+    const dedupe=await mac(env.CONTROL_KEY,record.account+':'+record.id)
+    const ciphertext=await secure(env,'igmsg:'+record.account+':'+dedupe,JSON.stringify(record))
+    writes.push(q('INSERT INTO instagram_incoming(tenant,account,dedupe,ciphertext) VALUES (?,?,?,?) ON CONFLICT DO NOTHING',linked.tenant,record.account,dedupe,ciphertext))
+   }
+  }
+ }
+ for(const write of writes)await write.run()
+ return reply(200,'EVENT_RECEIVED')
+}
+async function instagramCallback(request,env){
+ const url=new URL(request.url),state=url.searchParams.get('state'),code=url.searchParams.get('code')
+ if(request.method!=='GET'||!state||!code||!/^[a-f0-9]{32}$/i.test(state)||code.length>4096)return new Response(receiverError,{status:400,headers})
+ try{
+  const q=(sql,...args)=>env.DB.prepare(sql).bind(...args)
+  const attempt=await q('SELECT tenant FROM instagram_oauth_attempts WHERE state=? AND expires>?',state,Date.now()).first()
+  if(!attempt)return new Response(receiverError,{status:400,headers})
+  // Consume the state before the external exchange so it cannot be replayed.
+  await q('DELETE FROM instagram_oauth_attempts WHERE state=?',state).run()
+  const config=instagramConfig(env),accessToken=await instagramExchange(config,code)
+  const assigned=await instagramFetch('me/assigned_instagram_accounts?fields=id,name,username,profile_picture_url',accessToken)
+  if(!Array.isArray(assigned.data)||!assigned.data.length)throw Object.assign(Error('No professional Instagram accounts were authorized.'),{status:400})
+  const accounts=assigned.data.filter(row=>row&&/^\d{5,30}$/.test(String(row.id))).map(row=>({id:String(row.id),name:String(row.name||row.username||'Instagram account').slice(0,160),username:String(row.username||'instagram-account').slice(0,160),profilePictureUrl:typeof row.profile_picture_url==='string'?row.profile_picture_url.slice(0,2048):null}))
+  if(!accounts.length)throw Object.assign(Error('No valid professional Instagram accounts were returned.'),{status:400})
+  for(const item of accounts){
+   const existing=await q('SELECT tenant FROM instagram_accounts WHERE account=?',item.id).first()
+   if(existing&&existing.tenant!==attempt.tenant)throw Object.assign(Error('This Instagram account is already linked to another store.'),{status:409})
+  }
+  const grant=uuid()
+  await q('INSERT INTO instagram_grants(id,tenant,encrypted,created) VALUES (?,?,?,?)',grant,attempt.tenant,await secure(env,'ig:'+grant,accessToken),Date.now()).run()
+  for(const item of accounts)await q('INSERT INTO instagram_accounts(account,tenant,grant_id,name,username,profile_picture_url,connected) VALUES (?,?,?,?,?,?,?) ON CONFLICT(account) DO UPDATE SET tenant=excluded.tenant,grant_id=excluded.grant_id,name=excluded.name,username=excluded.username,profile_picture_url=excluded.profile_picture_url,connected=excluded.connected',item.id,attempt.tenant,grant,item.name,item.username,item.profilePictureUrl,Date.now()).run()
+  return Response.redirect(instagramRedirect(env,'connected'),302)
+ }catch(error){
+  console.error('Instagram OAuth callback failed',error instanceof Error?error.message:'unknown error')
+  try{return Response.redirect(instagramRedirect(env,'failed'),302)}catch{return new Response(receiverError,{status:500,headers})}
+ }
+}
 async function control(request,env){
  if(request.method!=='POST'||!env.CONTROL_KEY||request.headers.get('authorization')!=='Bearer '+env.CONTROL_KEY)return reply(403)
  const {action,tenant,source,destination,secret}=await request.json()
@@ -55,6 +232,9 @@ export default {async fetch(req,env){
  try{
   const url=new URL(req.url)
   if(url.pathname==='/live-control')return await waManage(req,env)
+  if(url.pathname==='/instagram-control')return await instagramManage(req,env)
+  if(url.pathname==='/instagram/oauth/callback')return await instagramCallback(req,env)
+  if(url.pathname==='/instagram/webhook')return await instagramInbound(req,url,env)
   const live=url.pathname.match(/^\/whatsapp\/([0-9a-f]{32})$/)
   if(live)return await waInbound(req,url,live[1],env)
   if(url.pathname==='/control')return await control(req,env)
@@ -98,11 +278,17 @@ async function waManage(request,env){
  const q=(sql,...args)=>env.DB.prepare(sql).bind(...args)
  const current=()=>q('SELECT id,verified,received FROM wa_routes WHERE tenant=?',tenant).first()
  let row=await current()
+ if(command==='delete'){
+  await q('DELETE FROM wa_incoming WHERE route IN (SELECT id FROM wa_routes WHERE tenant=?)',tenant).run()
+  await q('DELETE FROM wa_routes WHERE tenant=?',tenant).run()
+  await q('DELETE FROM trials WHERE tenant=?',tenant).run()
+  return asJSON({deleted:true})
+ }
  if(command==='pair'){
   if(!/^\d{5,30}$/.test(destination)||!/^\d{5,30}$/.test(business)||!/^[a-f0-9]{32}$/i.test(secret))return reply(400)
   if(row)return reply(409)
   const id=uuid()
-  const result=await q('INSERT OR IGNORE INTO wa_routes (id,tenant,destination,business,encrypted) VALUES (?,?,?,?,?)',id,tenant,destination,business,await secure(env,'wa:'+id,secret)).run()
+  const result=await q('INSERT INTO wa_routes (id,tenant,destination,business,encrypted) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING',id,tenant,destination,business,await secure(env,'wa:'+id,secret)).run()
   if(!result.meta.changes)return reply(409)
   row=await current()
  }else if(command==='drop'){
@@ -162,7 +348,7 @@ async function waInbound(req,url,id,env){
      const message={source:'WhatsApp',account:route.destination,waba:route.business,sender,name:name||'WhatsApp customer',id:m.id,ts:+m.timestamp*1000||Date.now(),line:text.slice(0,4096)}
      const dedupe=await mac(env.CONTROL_KEY,id+':'+m.id)
      const sealed=await secure(env,id+':'+dedupe,JSON.stringify(message))
-     writes.push(q('INSERT OR IGNORE INTO wa_incoming(route,dedupe,ciphertext) VALUES (?,?,?)',id,dedupe,sealed))
+     writes.push(q('INSERT INTO wa_incoming(route,dedupe,ciphertext) VALUES (?,?,?) ON CONFLICT DO NOTHING',id,dedupe,sealed))
     }
    }
   }

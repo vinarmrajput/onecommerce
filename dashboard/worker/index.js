@@ -7,7 +7,7 @@ function pack(s){
  return body
 }
 async function insertStore(db,owner,s){
- const sql=s.demo?'INSERT OR IGNORE INTO stores(owner,id,pilot,name,body) VALUES (?,1,?,?,?)':'INSERT INTO stores(owner,id,pilot,name,body) SELECT ?,COALESCE(MAX(id),1)+1,?,?,? FROM stores WHERE owner=? RETURNING id'
+ const sql=s.demo?'INSERT INTO stores(owner,id,pilot,name,body) VALUES (?,1,?,?,?) ON CONFLICT DO NOTHING':'INSERT INTO stores(owner,id,pilot,name,body) SELECT ?,COALESCE(MAX(id),1)+1,?,?,? FROM stores WHERE owner=? RETURNING id'
  const q=db.prepare(sql).bind(owner,crypto.randomUUID(),s.name,pack(s),...(s.demo?[]:[owner]))
  if(s.demo){await q.run();return 1}
  return (await q.first()).id
@@ -18,6 +18,28 @@ async function commit(db,rec,s){
  rec.revision++
 }
 const providers=['WhatsApp','Instagram','Shopify','WooCommerce']
+const publicPage=(name)=>new Response(assets['/'+name],{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'"}})
+const reviewMode=env=>env.REVIEW_MODE===true||env.REVIEW_MODE==='true'
+const indexPage=env=>new Response(assets['/index.html'].replace('data-review-mode="full"',`data-review-mode="${reviewMode(env)?'instagram':'full'}"`),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'; base-uri 'none'; form-action 'self'"}})
+
+async function deleteBrowserData(req,env){
+ fail(req.method==='POST'&&req.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded'),'Invalid deletion request.',405)
+ const form=new URLSearchParams(await req.text())
+ fail(form.get('confirm')==='on','Please confirm that you want to delete this browser session data.',400)
+ fail(req.headers.get('cookie')?.split(';').some(x=>x.trim().startsWith('onecommerce_session=')),'Open this page in the same browser used for OneCommerce.',400)
+ const owner=req.headers.get('oai-authenticated-user-id')
+ fail(owner,'No OneCommerce browser session was found.',400)
+ const {results}=await env.DB.prepare('SELECT * FROM stores WHERE owner=?').bind(owner).all()
+ if(env.CALLBACK_KEY&&env.RECEIVER_ORIGIN){
+  for(const rec of results){
+   await instagramRelay(env,rec,'delete')
+   await waRelay(env,rec,'delete')
+  }
+ }
+ await env.DB.prepare('DELETE FROM stores WHERE owner=?').bind(owner).run()
+ return new Response('<!doctype html><meta charset="utf-8"><title>Data deleted</title><main style="font:16px system-ui;max-width:640px;margin:12vh auto;padding:24px"><h1>Your OneCommerce data was deleted</h1><p>The records and connected provider data associated with this browser session have been removed.</p><p>You can close this page.</p></main>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Clear-Site-Data':'"cookies"'}})
+}
+
 function links(env){
  const rows=JSON.parse(env.CHANNELS_JSON||'[]')
  return rows.filter(x=>providers.includes(x.channel)&&x.account&&x.store&&x.secret&&rows.filter(y=>y.account===x.account&&y.channel===x.channel).length===1)
@@ -34,8 +56,14 @@ async function serveStore(req,env,id){
  }
  let rec=await dbGet(db,owner,id)
  if(!rec&&id===1&&req.method==='GET'){
-  await insertStore(db,owner,prime(seed()))
-  rec=await dbGet(db,owner,id)
+  if(reviewMode(env)){
+   rec=await db.prepare('SELECT * FROM stores WHERE owner=? AND id>1 ORDER BY id DESC LIMIT 1').bind(owner).first()
+   if(rec)id=rec.id
+   else{id=await insertStore(db,owner,prime(blank('Instagram Review Store','Merchant')));rec=await dbGet(db,owner,id)}
+  }else{
+   await insertStore(db,owner,prime(seed()))
+   rec=await dbGet(db,owner,id)
+  }
  }
  fail(rec,'Store not found.',404)
  let s=JSON.parse(rec.body)
@@ -62,7 +90,7 @@ async function serveStore(req,env,id){
     fail(s.demo&&providers.includes(data.channel),'Use the demo store for tests.')
     const events=fixture(data.channel,data.scenario)
     await receive(s,events,env)
-   }else if(['sample','dismiss','reply','approve'].includes(action))handleInbox(s,action,data)
+   }else if(['sample','dismiss','reply','approve','alias'].includes(action))handleInbox(s,action,data)
    else{
     change(s,action,data)
     if(action==='order'&&data.ticket){
@@ -114,10 +142,16 @@ async function hook(req,env,route){
 export default {async fetch(req,env){
  try{
   const path=new URL(req.url).pathname
+  if((path==='/'||path==='/index.html')&&req.method==='GET')return indexPage(env)
+  if(path==='/privacy-policy'&&req.method==='GET')return publicPage('privacy-policy.html')
+  if(path==='/data-deletion'&&req.method==='GET')return publicPage('data-deletion.html')
+  if(path==='/api/data-deletion')return await deleteBrowserData(req,env)
   if(path==='/api/health/channel')return await channelHealth(req,env)
   const wa=path.match(/^\/api\/whatsapp\/(\d+)$/)
   if(wa)return await waLink(req,env,+wa[1])
   if(path==='/api/trial')return await testConnection(req,env)
+  const instagram=path.match(/^\/api\/instagram\/(\d+)$/)
+  if(instagram)return await instagramLink(req,env,Number(instagram[1]))
   const endpoint=path.match(/^\/webhooks\/(meta|shopify|woo)$/)
   if(endpoint)return await hook(req,env,endpoint[1])
   const api=path.match(/^\/api\/stores\/(\d+)$/)
@@ -128,7 +162,7 @@ export default {async fetch(req,env){
   const mime={html:'text/html',css:'text/css',js:'text/javascript',woff2:'font/woff2',svg:'image/svg+xml'}
   return new Response(ext==='woff2'?Uint8Array.from(atob(assets[name]),c=>c.charCodeAt(0)):assets[name],{headers:{
    'Content-Type':mime[ext]||'text/plain','Cache-Control':'private, max-age=0, must-revalidate','X-Content-Type-Options':'nosniff',
-   'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'"
+   'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'; base-uri 'none'; form-action 'self'"
   }})
  }catch(e){
   const known=[400,401,403,404,405,409,413,502].includes(e.status)

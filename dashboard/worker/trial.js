@@ -1,5 +1,5 @@
 // This endpoint is scoped to the authenticated user and never writes a store.
-const callbackOrigin='https://onecommerce-test-callback.victoriouscup8.chatgpt.site'
+const receiverOrigin=env=>{if(!env.RECEIVER_ORIGIN)throw Object.assign(Error('The production receiver is not configured.'),{status:502});return env.RECEIVER_ORIGIN.replace(/\/$/,'')}
 async function testConnection(req,env){
  const owner=req.headers.get('oai-authenticated-user-id')
  fail(owner,'Sign in first.',401)
@@ -17,7 +17,11 @@ async function receiverRequest(stage,url,options={}){
   const reason=e.name==='TimeoutError'?'timed out':'could not reach the receiver'
   fail(false,'Connection check '+reason+' during '+stage+'. Please retry.',502)
  }
- fail(res.ok,'Receiver returned HTTP '+res.status+' during '+stage+'. Please retry.',502)
+ if(!res.ok){
+  let detail=''
+  try{detail=(await res.clone().json()).error||''}catch{}
+  fail(false,detail||'Receiver returned HTTP '+res.status+' during '+stage+'. Please retry.',502)
+ }
  return res
 }
 async function executeTrial(owner,env,{action,source,destination,secret}){
@@ -28,7 +32,7 @@ async function executeTrial(owner,env,{action,source,destination,secret}){
  const enc=new TextEncoder(),toHex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('')
  const tenant=toHex(await crypto.subtle.digest('SHA-256',enc.encode(test?'diagnostic:'+crypto.randomUUID():'trial:'+owner)))
  async function command(action,fields={}){
-  const res=await receiverRequest(action,callbackOrigin+'/control',{method:'POST',headers:{Authorization:'Bearer '+env.CALLBACK_KEY,'Content-Type':'application/json'},body:JSON.stringify({tenant,action,...fields})})
+  const res=await receiverRequest(action,receiverOrigin(env)+'/control',{method:'POST',headers:{Authorization:'Bearer '+env.CALLBACK_KEY,'Content-Type':'application/json'},body:JSON.stringify({tenant,action,...fields})})
   try{return await res.json()}catch{fail(false,'Unexpected response during '+action+'. Please retry.',502)}
  }
  let trial
@@ -36,7 +40,7 @@ async function executeTrial(owner,env,{action,source,destination,secret}){
   const dest='111111111111',key=crypto.randomUUID().replaceAll('-','')
   const start=await command('start',{source,destination:dest,secret:key})
   try{
-   const path=callbackOrigin+'/meta/'+start.id
+   const path=receiverOrigin(env)+'/meta/'+start.id
    const check=await receiverRequest('verification',path+'?hub.mode=subscribe&hub.challenge=273541&hub.verify_token='+start.token)
    fail(check.ok&&await check.text()==='273541','The verification challenge failed.')
    const body=JSON.stringify(source==='Instagram'?[{object:'instagram',entry:[{id:dest,messaging:[{recipient:{id:dest},sender:{id:'demo'},message:{mid:start.id,text:start.phrase}}]}]}]:{object:'whatsapp_business_account',entry:[{id:'sample',changes:[{field:'messages',value:{metadata:{phone_number_id:dest},messages:[{id:start.id,from_user_id:'US.demo',text:{body:start.phrase}}]}}]}]})
@@ -50,7 +54,7 @@ async function executeTrial(owner,env,{action,source,destination,secret}){
  }else trial=await command(action,action==='start'?{source,destination,secret}:{})
  if(!trial.active)return json({active:false})
  const {id,phrase,verified,received,expires,token,matched}=trial
- const response={active:true,source:trial.source,test,phrase,verified,received,expires,token,url:callbackOrigin+'/meta/'+id}
+ const response={active:true,source:trial.source,test,phrase,verified,received,expires,token,url:receiverOrigin(env)+'/meta/'+id}
  if(matched&&matched===phrase){
   const products=seed().products
   const draft=interpret([matched.replace(/^OC-[A-F0-9]{8} /,'')],products)

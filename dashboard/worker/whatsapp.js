@@ -4,7 +4,7 @@
 async function waRelay(env,rec,command,fields={}){
  fail(env.CALLBACK_KEY,'The WhatsApp receiver is unavailable.',502)
  const tenant='wa-'+Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(rec.pilot))),x=>x.toString(16).padStart(2,'0')).join('')
- const res=await receiverRequest('WhatsApp '+command,callbackOrigin+'/live-control',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.CALLBACK_KEY},body:JSON.stringify({command,tenant,...fields})})
+ const res=await receiverRequest('WhatsApp '+command,receiverOrigin(env)+'/live-control',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.CALLBACK_KEY},body:JSON.stringify({command,tenant,...fields})})
  return res.json()
 }
 async function waVerify(d){
@@ -69,5 +69,5 @@ async function waLink(req,env,id){
   // Ack only after durable storage. Replays are deduplicated by provider message ID.
   if(batch.length)await waRelay(env,rec,'ack',{route,ack:batch.map(x=>x.seq)})
  }
- return json({paired:true,revision:rec.revision,number:s.whatsapp.number,name:s.whatsapp.name,url:callbackOrigin+'/whatsapp/'+data.id,verify:data.token,verified:data.verified,received:data.received})
+ return json({paired:true,revision:rec.revision,number:s.whatsapp.number,name:s.whatsapp.name,url:receiverOrigin(env)+'/whatsapp/'+data.id,verify:data.token,verified:data.verified,received:data.received})
 }

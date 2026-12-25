@@ -24,3 +24,10 @@ for(const page of ['Overview','Inbox','Channels','Orders','Inventory','Payments'
  assert.ok(!app.innerHTML.includes('undefined'))
  console.log(page,'rendered')
 }
+const live=prime(seed())
+live.demo=false
+live.inbox.unshift({id:99,name:'Live customer',handle:'Instagram ID · 987654',channel:'Instagram',source:'Instagram',thread:JSON.stringify(['Instagram','123456','987654']),lines:['Hello','Sent hello'],directions:['incoming','outgoing'],times:[Date.now(),Date.now()],keys:[],stage:'Open',at:Date.now()})
+execute(live,'Inbox')
+assert.match(app.innerHTML,/instagram-reply-99/)
+assert.match(app.innerHTML,/bubble outgoing/)
+console.log('Instagram reply composer rendered')

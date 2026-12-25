@@ -35,6 +35,7 @@ function instagramRedirect(env,result){
 }
 function instagramAuthorize(config,state){
  const url=new URL('https://www.facebook.com/dialog/oauth')
+ url.searchParams.set('locale','en_US')
  url.searchParams.set('client_id',config.appId)
  url.searchParams.set('config_id',config.configId)
  url.searchParams.set('redirect_uri',config.redirectUri)
